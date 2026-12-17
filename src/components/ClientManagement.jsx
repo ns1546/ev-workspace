@@ -74,6 +74,9 @@ const ClientManagement = () => {
   // Deletion State
   const [clientToDelete, setClientToDelete] = useState(null);
   const [isDeletingClient, setIsDeletingClient] = useState(false);
+  const [closeModalClient, setCloseModalClient] = useState(null);
+  const [closeReason, setCloseReason] = useState('');
+  const [isClosingClient, setIsClosingClient] = useState(false);
 
   // Form States
   const [clientForm, setClientForm] = useState(defaultClientForm);
@@ -116,10 +119,20 @@ const ClientManagement = () => {
     return () => { unsubServices(); unsubWorkflows(); };
   }, [activeClient]);
 
+  const activeClientsList = React.useMemo(
+    () => clients.filter(c => c.status !== 'Closed' && c.status !== 'Dead'),
+    [clients]
+  );
+  const closedClientsList = React.useMemo(
+    () => clients.filter(c => c.status === 'Closed' || c.status === 'Dead'),
+    [clients]
+  );
+
   const paginatedClients = React.useMemo(() => {
+    const source = mainTab === 'closed' ? closedClientsList : activeClientsList;
     const start = (currentPage - 1) * itemsPerPage;
-    return clients.slice(start, start + itemsPerPage);
-  }, [clients, currentPage, itemsPerPage]);
+    return source.slice(start, start + itemsPerPage);
+  }, [activeClientsList, closedClientsList, mainTab, currentPage, itemsPerPage]);
 
   const paginatedPackages = React.useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -585,6 +598,17 @@ const ClientManagement = () => {
           </div>
 
           <div style={{ flex:1, overflowY:'auto', paddingBottom:120 }}>
+            {(activeClient.status === 'Closed' || activeClient.status === 'Dead') && (
+              <div style={{ margin: '12px 16px 0', padding: '12px 14px', borderRadius: 14, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.22)' }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Closed Client Record (Preserved)
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', marginTop: 3 }}>
+                  Closed: {activeClient.closedAt ? new Date(activeClient.closedAt).toLocaleDateString() : 'Archived'}
+                  {activeClient.closedReason ? ` · ${activeClient.closedReason}` : ''}
+                </div>
+              </div>
+            )}
             {/* Contact info */}
             <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Contact Info</p>
             <div className="mob-group">
@@ -687,12 +711,84 @@ const ClientManagement = () => {
                 className="mob-btn mob-btn--ghost" style={{ flex:1 }}>
                 <Edit size={18}/> Edit Client
               </button>
+              {activeClient.status === 'Closed' || activeClient.status === 'Dead' ? (
+                <button
+                  onClick={async () => {
+                    await updateDoc(doc(db, 'clients', activeClient.id), { status: 'Active', reopenedAt: Date.now() });
+                    setActiveClient({ ...activeClient, status: 'Active' });
+                  }}
+                  className="mob-btn mob-btn--green"
+                  style={{ flex: 1 }}
+                >
+                  Reopen Client
+                </button>
+              ) : (
+                <button
+                  onClick={() => { setCloseReason(''); setCloseModalClient(activeClient); }}
+                  style={{ background:'rgba(245,158,11,0.14)', border:'none', color:'#B45309', borderRadius:12, padding:'12px 16px', fontWeight:700, fontSize:14, cursor:'pointer', flex: 1 }}
+                >
+                  Close Client
+                </button>
+              )}
               <button onClick={() => setClientToDelete(activeClient)}
-                style={{ background:'rgba(255,59,48,0.1)', border:'none', color:'#FF3B30', borderRadius:12, padding:'12px 20px', fontWeight:600, fontSize:15, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:6, flexShrink:0 }}>
+                style={{ background:'rgba(255,59,48,0.1)', border:'none', color:'#FF3B30', borderRadius:12, padding:'12px 16px', fontWeight:600, fontSize:15, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:6, flexShrink:0 }}>
                 <Trash2 size={18}/>
               </button>
             </div>
           </div>
+
+          {/* Close Client Sheet (Preserves all details in Closed Clients) */}
+          {closeModalClient && (
+            <>
+              <div className="mob-overlay" onClick={() => setCloseModalClient(null)} style={{ position: 'fixed', inset: 0, zIndex: 1003 }} />
+              <div className="mob-sheet" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1004 }}>
+                <div className="mob-sheet__nav">
+                  <button className="mob-sheet__cancel" onClick={() => setCloseModalClient(null)}>Cancel</button>
+                  <span className="mob-sheet__title">Close Client</span>
+                  <div style={{ minWidth: 50 }} />
+                </div>
+                <div className="mob-sheet__body" style={{ padding: '14px 16px 24px' }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', marginBottom: 6 }}>
+                    Move "{closeModalClient.name}" to Closed Clients?
+                  </div>
+                  <div style={{ fontSize: 13, color: '#64748B', marginBottom: 12 }}>
+                    All contact details, notes, and service history will stay saved safely in the Closed tab.
+                  </div>
+                  <textarea
+                    value={closeReason}
+                    onChange={e => setCloseReason(e.target.value)}
+                    placeholder="Reason or final handover note (optional)…"
+                    rows={3}
+                    style={{ width: '100%', boxSizing: 'border-box', borderRadius: 12, border: '1px solid rgba(15,23,42,0.12)', background: '#F8FAFC', padding: '10px 12px', fontSize: 14, outline: 'none', marginBottom: 14 }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isClosingClient}
+                    className="mob-btn"
+                    style={{ background: '#D97706', color: '#FFFFFF', width: '100%' }}
+                    onClick={async () => {
+                      setIsClosingClient(true);
+                      try {
+                        const closedAt = Date.now();
+                        await updateDoc(doc(db, 'clients', closeModalClient.id), {
+                          status: 'Closed',
+                          closedAt,
+                          closedReason: closeReason.trim(),
+                        });
+                        setActiveClient({ ...closeModalClient, status: 'Closed', closedAt, closedReason: closeReason.trim() });
+                        logActivity({ action: 'CLOSE_CLIENT', module: 'clients', detail: `Closed client ${closeModalClient.name}` });
+                        setCloseModalClient(null);
+                      } finally {
+                        setIsClosingClient(false);
+                      }
+                    }}
+                  >
+                    {isClosingClient ? 'Closing…' : 'Confirm & Save to Closed Clients'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Modals reused */}
           {isAssignPackageModalOpen && (
@@ -823,38 +919,49 @@ const ClientManagement = () => {
       <div className="mob-page" style={{ background:'#F2F2F7', paddingBottom:0 }}>
         {/* Segmented Tabs */}
         <div className="evo-seg-bar" style={{ marginBottom: 10 }}>
-          {['clients','packages'].map(tab => (
+          {['clients', 'closed', 'packages'].map(tab => (
             <button key={tab} type="button" className={`evo-seg-btn ${mainTab === tab ? 'active' : ''}`}
               onClick={() => { setMainTab(tab); setCurrentPage(1); }}>
-              {tab==='clients' ? `Clients (${clients.length})` : `Packages (${packages.length})`}
+              {tab === 'clients'
+                ? `Active (${activeClientsList.length})`
+                : tab === 'closed'
+                  ? `Closed (${closedClientsList.length})`
+                  : `Packages (${packages.length})`}
             </button>
           ))}
         </div>
 
-        {/* Client list */}
-        {mainTab === 'clients' && (
+        {/* Client list (Active or Closed) */}
+        {(mainTab === 'clients' || mainTab === 'closed') && (
           <div style={{ flex:1, overflowY:'auto', paddingBottom:120 }}>
             {paginatedClients.length === 0 ? (
               <div className="mob-empty">
                 <div className="mob-empty__icon"><Users size={36} color="#8E8E93" /></div>
-                <p className="mob-empty__title">No Clients</p>
-                <p className="mob-empty__sub">Add your first client.</p>
+                <p className="mob-empty__title">{mainTab === 'closed' ? 'No Closed Clients' : 'No Active Clients'}</p>
+                <p className="mob-empty__sub">{mainTab === 'closed' ? 'Closed clients and their saved details appear here.' : 'Add your first client.'}</p>
               </div>
             ) : (
               <>
-                <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Active Clients</p>
+                <p className="mob-sec-hdr" style={{ paddingTop:12 }}>
+                  {mainTab === 'closed' ? 'Closed Clients (Saved Archive)' : 'Active Clients'}
+                </p>
                 <div className="mob-group">
                   {paginatedClients.map(client => (
                     <div key={client.id} className="mob-task-row" onClick={() => setActiveClient(client)}>
-                      <div style={{ width:44, height:44, borderRadius:22, background:'linear-gradient(135deg,#0b57d0,#1a73e8)', color:'white', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, fontWeight:700, flexShrink:0 }}>
+                      <div style={{ width:44, height:44, borderRadius:22, background: mainTab === 'closed' ? '#64748B' : 'linear-gradient(135deg,#0b57d0,#1a73e8)', color:'white', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, fontWeight:700, flexShrink:0 }}>
                         {client.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="mob-task-row__body">
                         <div className="mob-task-row__name">{client.name}</div>
-                        <div className="mob-task-row__meta">{client.phone||client.email||'No contact info'}</div>
+                        <div className="mob-task-row__meta">
+                          {client.phone||client.email||'No contact info'}
+                          {mainTab === 'closed' && client.closedReason ? ` · ${client.closedReason}` : ''}
+                        </div>
                       </div>
                       <div className="mob-task-row__trailing">
-                        <span className={`mob-pill ${client.status==='Active'?'mob-pill--green':'mob-pill--red'}`} style={{ fontSize:11 }}>{client.status||'Active'}</span>
+                        <span className={`mob-pill ${client.status==='Active'?'mob-pill--green':'mob-pill--red'}`} style={{ fontSize:11 }}>
+                          {client.status === 'Dead' ? 'Closed' : (client.status || 'Active')}
+                        </span>
                         <span style={{ color:'#C7C7CC', fontSize:20, marginLeft:4 }}>›</span>
                       </div>
                     </div>

@@ -100,7 +100,7 @@ const NovaMascot3D = ({
     e.stopPropagation();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch (_) {}
+    } catch (_) { }
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -130,7 +130,7 @@ const NovaMascot3D = ({
     if (!dragRef.current.active) return;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch (_) {}
+    } catch (_) { }
 
     const wasMoved = dragRef.current.moved;
     dragRef.current.active = false;
@@ -444,21 +444,20 @@ const NovaMascot3D = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`nova3d-character-btn ${
-            isDragging
-              ? ''
-              : expression === 'alarm'
-                ? 'is-alarm'
-                : activePeek
-                  ? expression === 'urgent'
-                    ? 'is-urgent'
-                    : dockSide === 'right'
-                      ? 'is-peeking-right'
-                      : 'is-peeking-left'
+          className={`nova3d-character-btn ${isDragging
+            ? ''
+            : expression === 'alarm'
+              ? 'is-alarm'
+              : activePeek
+                ? expression === 'urgent'
+                  ? 'is-urgent'
                   : dockSide === 'right'
-                    ? 'is-tucked-right'
-                    : 'is-tucked-left'
-          }`}
+                    ? 'is-peeking-right'
+                    : 'is-peeking-left'
+                : dockSide === 'right'
+                  ? 'is-tucked-right'
+                  : 'is-tucked-left'
+            }`}
         >
           {/* Unread Notification Counter Pill */}
           {unreadCount > 0 && !activePeek && (
@@ -549,15 +548,14 @@ const NovaMascot3D = ({
 
               {/* ── LEFT WAVING CARTOON ARM & HAND ── */}
               <g
-                className={`nova3d-arm-left ${
-                  shouldWave
-                    ? 'waving'
-                    : expression === 'success' || expression === 'love'
-                      ? 'celebrating'
-                      : expression === 'thinking'
-                        ? 'thinking'
-                        : ''
-                }`}
+                className={`nova3d-arm-left ${shouldWave
+                  ? 'waving'
+                  : expression === 'success' || expression === 'love'
+                    ? 'celebrating'
+                    : expression === 'thinking'
+                      ? 'thinking'
+                      : ''
+                  }`}
               >
                 <path
                   d="M23 55 C14 51, 10 43, 11 35"
@@ -572,11 +570,10 @@ const NovaMascot3D = ({
 
               {/* ── RIGHT CARTOON ARM & HAND ── */}
               <g
-                className={`nova3d-arm-right ${
-                  expression === 'success' || expression === 'excited' || expression === 'love'
-                    ? 'celebrating'
-                    : ''
-                }`}
+                className={`nova3d-arm-right ${expression === 'success' || expression === 'excited' || expression === 'love'
+                  ? 'celebrating'
+                  : ''
+                  }`}
               >
                 <path
                   d="M57 55 C64 58, 67 64, 65 70"

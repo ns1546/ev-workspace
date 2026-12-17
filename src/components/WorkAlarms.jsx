@@ -514,7 +514,17 @@ const WorkAlarms = () => {
   };
 
   return (
-    <div className={isMobile ? 'mob-page' : ''} style={{ padding: isMobile ? '8px 0 110px' : '24px', background: isMobile ? '#F2F2F7' : 'transparent', minHeight: '100%' }}>
+    <div
+      className={isMobile ? 'mob-page' : ''}
+      style={{
+        padding: isMobile ? '8px 0 140px' : '24px',
+        background: isMobile ? '#F2F2F7' : 'transparent',
+        minHeight: '100%',
+        height: isMobile ? '100%' : 'auto',
+        overflowY: isMobile ? 'auto' : 'visible',
+        WebkitOverflowScrolling: 'touch',
+      }}
+    >
       {/* Instant Stop Sound Bar when testing or ringing */}
       {isRingingBanner && (
         <div
@@ -620,20 +630,44 @@ const WorkAlarms = () => {
         </div>
       </div>
 
-      {/* Quick Presets Strip */}
+      {/* Quick Presets Grid (zero mobile cutout) */}
       <div className="evo-mob-section-title" style={{ paddingTop: 4 }}>
         <span>1-Tap Work Presets</span>
       </div>
-      <div className="evo-filter-rail" style={{ paddingBottom: 12 }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(195px, 1fr))',
+          gap: 8,
+          padding: isMobile ? '0 16px 12px' : '0 0 12px',
+        }}
+      >
         {PRESETS.map((p, idx) => (
           <button
             key={idx}
             type="button"
-            className="evo-filter-pill"
             onClick={() => quickAddPreset(p)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '9px 10px',
+              borderRadius: 12,
+              border: '1px solid rgba(15,23,42,0.08)',
+              background: '#FFFFFF',
+              color: '#0F172A',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+              minWidth: 0,
+              textAlign: 'left',
+              boxShadow: '0 1px 4px rgba(15,23,42,0.04)',
+            }}
           >
-            <Clock size={13} color="#FF6820" />
-            <span>{p.label} · {formatTime12h(p.time)}</span>
+            <Clock size={13} color="#FF6820" style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {p.label} · {formatTime12h(p.time)}
+            </span>
           </button>
         ))}
       </div>

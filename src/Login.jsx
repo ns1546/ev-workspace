@@ -57,7 +57,7 @@ const Login = () => {
           setBioLoading(true);
           setError('');
           try {
-            await signInWithEmailAndPassword(auth, detail.email, detail.password);
+            await signInWithEmailWithSync(detail.email, detail.password);
           } catch (err) {
             setError(getFriendlyError(err.code));
           } finally {
@@ -107,12 +107,20 @@ const Login = () => {
     }
   };
 
+  const signInWithEmailWithSync = async (userEmail, userPass) => {
+    const cred = await signInWithEmailAndPassword(auth, userEmail, userPass);
+    try {
+      window.EvoriseNative?.syncNativeAuth?.(userEmail, userPass);
+    } catch (_) {}
+    return cred;
+  };
+
   const handleEmailLogin = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const cred = await signInWithEmailWithSync(email, password);
       if (bioStatus.available && linkFingerprint) {
         enrollNativeBiometric(email, password, cred.user?.displayName || email.split('@')[0]);
       }

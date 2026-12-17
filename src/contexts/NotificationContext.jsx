@@ -377,7 +377,7 @@ export const NotificationProvider = ({ children }) => {
           title,
           body,
           targetUid,
-          data: { url: actionUrl, id: docRef.id, type }
+          data: { url: actionUrl, id: docRef.id, type, module }
         })
       }).catch(e => console.warn('Push notification trigger failed:', e));
     } catch (e) {

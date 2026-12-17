@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { db, secondaryAuth } from '../firebase';
 import { collection, query, onSnapshot, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { Mail, Phone, Briefcase, MapPin, Plus, Edit, Trash2, UserX, X, ChevronRight, Users } from 'lucide-react';
+import { Mail, Phone, Briefcase, MapPin, Plus, Edit, Trash2, UserX, X, ChevronRight, ChevronDown, ChevronUp, Users, Shield } from 'lucide-react';
+import { WORKSPACE_PAGES, buildDefaultPermissions, getEffectivePermissions, isUserAdmin } from '../utils/permissions';
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
@@ -36,6 +37,151 @@ const TeamDirectory = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mobileSelected, setMobileSelected] = useState(null);
   const [mobTeamSearch, setMobTeamSearch] = useState('');
+  const [expandedPermIds, setExpandedPermIds] = useState({});
+
+  const toggleExpandPerm = (uid) => {
+    setExpandedPermIds((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
+
+  const togglePagePermission = async (member, pageKey, field) => {
+    if (!isAdmin || isUserAdmin(member)) return;
+    const current = getEffectivePermissions(member);
+    const prevPage = current[pageKey] || { view: false, edit: false };
+    const nextPage =
+      field === 'view'
+        ? { view: !prevPage.view, edit: !prevPage.view ? prevPage.edit : false }
+        : { view: true, edit: !prevPage.edit };
+    const updated = { ...current, [pageKey]: nextPage };
+    await updateDoc(doc(db, 'users', member.id), { pagePermissions: updated });
+  };
+
+  const applyPermissionPreset = async (member, presetRole) => {
+    if (!isAdmin) return;
+    const nextPerms = buildDefaultPermissions(presetRole);
+    await updateDoc(doc(db, 'users', member.id), {
+      role: presetRole,
+      pagePermissions: nextPerms,
+    });
+  };
+
+  const renderPermissionMatrix = (member) => {
+    const memberIsAdmin = isUserAdmin(member);
+    const eff = getEffectivePermissions(member);
+    const enabledCount = WORKSPACE_PAGES.filter((p) => eff[p.key]?.view).length;
+
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          marginTop: 8,
+          padding: '12px',
+          borderRadius: 14,
+          background: '#F8FAFC',
+          border: '1px solid rgba(15,23,42,0.08)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Shield size={14} color="#0066CC" />
+            <span>Page Permissions ({enabledCount}/{WORKSPACE_PAGES.length} pages)</span>
+          </div>
+          {!memberIsAdmin && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { label: 'Employee', role: 'Employee' },
+                { label: 'Manager', role: 'Manager' },
+                { label: 'Admin', role: 'Admin' },
+              ].map((preset) => (
+                <button
+                  key={preset.role}
+                  type="button"
+                  onClick={() => applyPermissionPreset(member, preset.role)}
+                  style={{
+                    border: '1px solid rgba(0,102,204,0.2)',
+                    background: (member.role || 'Employee') === preset.role ? '#0066CC' : '#FFFFFF',
+                    color: (member.role || 'Employee') === preset.role ? '#FFFFFF' : '#0066CC',
+                    borderRadius: 8,
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {memberIsAdmin ? (
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#059669', padding: '6px 4px' }}>
+            Full Admin access enabled across all {WORKSPACE_PAGES.length} workspace pages.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+            {WORKSPACE_PAGES.map((pg) => {
+              const p = eff[pg.key] || { view: false, edit: false };
+              return (
+                <div
+                  key={pg.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '7px 10px',
+                    borderRadius: 10,
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(15,23,42,0.06)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A' }}>{pg.label}</div>
+                    <div style={{ fontSize: 10, fontWeight: 600, color: '#64748B' }}>{pg.category}</div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => togglePagePermission(member, pg.key, 'view')}
+                      style={{
+                        border: 'none',
+                        borderRadius: 8,
+                        padding: '4px 9px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: p.view ? 'rgba(16,185,129,0.14)' : '#F1F5F9',
+                        color: p.view ? '#059669' : '#64748B',
+                      }}
+                    >
+                      View {p.view ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => togglePagePermission(member, pg.key, 'edit')}
+                      style={{
+                        border: 'none',
+                        borderRadius: 8,
+                        padding: '4px 9px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: p.edit ? 'rgba(0,102,204,0.14)' : '#F1F5F9',
+                        color: p.edit ? '#0066CC' : '#64748B',
+                      }}
+                    >
+                      Edit {p.edit ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // Check Admin
   const userRole = userData?.role || 'Employee';
@@ -114,7 +260,8 @@ const TeamDirectory = () => {
           email: formData.email,
           role: formData.role,
           joiningDate: formData.joiningDate,
-          status: 'Active'
+          status: 'Active',
+          pagePermissions: buildDefaultPermissions(formData.role),
         });
         
         // Sign out secondary auth so it doesn't conflict
@@ -261,41 +408,74 @@ const TeamDirectory = () => {
             <>
               <p className="mob-sec-hdr" style={{ paddingTop:12 }}>All Members ({filteredTeam.length})</p>
               <div className="mob-group">
-                {filteredTeam.map((member, index) => (
-                  <div key={member.id}
-                    className="mob-task-row"
-                    style={{ opacity: member.status === 'Resigned' ? 0.55 : 1 }}
-                    onClick={() => setMobileSelected(member)}>
+                {filteredTeam.map((member) => {
+                  const isExp = Boolean(expandedPermIds[member.id]);
+                  const eff = getEffectivePermissions(member);
+                  const allowedCount = WORKSPACE_PAGES.filter((p) => eff[p.key]?.view).length;
+                  return (
+                    <div key={member.id} style={{ borderBottom: '0.5px solid #E5E5EA', paddingBottom: isExp ? 10 : 0 }}>
+                      <div
+                        className="mob-task-row"
+                        style={{ opacity: member.status === 'Resigned' ? 0.55 : 1, borderBottom: 'none' }}
+                        onClick={() => setMobileSelected(member)}
+                      >
+                        {/* Avatar */}
+                        <div style={{
+                          width:44, height:44, borderRadius:22, flexShrink:0,
+                          background: member.status === 'Resigned' ? '#C7C7CC' : '#007AFF',
+                          display:'flex', alignItems:'center', justifyContent:'center',
+                          color:'white', fontWeight:700, fontSize:18, overflow:'hidden',
+                        }}>
+                          {member.avatar
+                            ? <img src={member.avatar} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                            : (member.name || 'U').charAt(0).toUpperCase()
+                          }
+                        </div>
 
-                    {/* Avatar */}
-                    <div style={{
-                      width:44, height:44, borderRadius:22, flexShrink:0,
-                      background: member.status === 'Resigned' ? '#C7C7CC' : '#007AFF',
-                      display:'flex', alignItems:'center', justifyContent:'center',
-                      color:'white', fontWeight:700, fontSize:18, overflow:'hidden',
-                    }}>
-                      {member.avatar
-                        ? <img src={member.avatar} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-                        : (member.name || 'U').charAt(0).toUpperCase()
-                      }
-                    </div>
+                        <div className="mob-task-row__body">
+                          <div className="mob-task-row__name">{member.name || 'Unnamed'}</div>
+                          <div className="mob-task-row__meta">
+                            {member.role || 'Employee'} · {allowedCount}/{WORKSPACE_PAGES.length} pages
+                            {member.joiningDate && ` · ${member.joiningDate}`}
+                          </div>
+                        </div>
 
-                    <div className="mob-task-row__body">
-                      <div className="mob-task-row__name">{member.name || 'Unnamed'}</div>
-                      <div className="mob-task-row__meta">
-                        {member.role || 'Employee'}
-                        {member.joiningDate && ` · Joined ${member.joiningDate}`}
+                        <div className="mob-task-row__trailing" style={{ gap: 6 }}>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); toggleExpandPerm(member.id); }}
+                              style={{
+                                border: '1px solid rgba(0,102,204,0.2)',
+                                background: isExp ? '#0066CC' : 'rgba(0,102,204,0.08)',
+                                color: isExp ? '#FFFFFF' : '#0066CC',
+                                borderRadius: 9,
+                                padding: '5px 8px',
+                                fontSize: 11,
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Shield size={11} />
+                              {isExp ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                            </button>
+                          )}
+                          <span className={`mob-pill ${statusPill(member.status)}`} style={{ fontSize:11 }}>
+                            {member.status || 'Active'}
+                          </span>
+                        </div>
                       </div>
+                      {isAdmin && isExp && (
+                        <div style={{ padding: '0 12px 4px' }}>
+                          {renderPermissionMatrix(member)}
+                        </div>
+                      )}
                     </div>
-
-                    <div className="mob-task-row__trailing">
-                      <span className={`mob-pill ${statusPill(member.status)}`} style={{ fontSize:11 }}>
-                        {member.status || 'Active'}
-                      </span>
-                      {isAdmin && <span style={{ color:'#C7C7CC', fontSize:20, marginLeft:4 }}>&rsaquo;</span>}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}
@@ -481,7 +661,8 @@ const TeamDirectory = () => {
               </thead>
               <tbody>
                 {paginatedTeam.map((member, idx) => (
-                  <tr key={member.id} style={{ opacity: member.status === 'Resigned' ? 0.6 : 1, background: selectedUserIds.includes(member.id) ? 'rgba(0,102,204,0.03)' : 'transparent', transition: 'background 0.2s' }}>
+                  <React.Fragment key={member.id}>
+                  <tr style={{ opacity: member.status === 'Resigned' ? 0.6 : 1, background: selectedUserIds.includes(member.id) ? 'rgba(0,102,204,0.03)' : 'transparent', transition: 'background 0.2s' }}>
                     <td onClick={(e) => e.stopPropagation()}>{isAdmin && <input type="checkbox" checked={selectedUserIds.includes(member.id)} onClick={(e) => toggleSelect(member.id, idx, e, paginatedTeam)} onChange={()=>{}} style={{cursor:'pointer'}}/>}</td>
                     <td data-label="Profile">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -526,6 +707,9 @@ const TeamDirectory = () => {
                     {isAdmin && (
                       <td data-label="Actions">
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <button onClick={() => toggleExpandPerm(member.id)} title="Expand/Close Page Permissions" style={{ padding: '6px 10px', border: 'none', background: expandedPermIds[member.id] ? '#0066CC' : 'rgba(0,102,204,0.1)', color: expandedPermIds[member.id] ? '#FFFFFF' : 'var(--color-ocean-blue)', borderRadius: '6px', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Shield size={13} /> Perms {expandedPermIds[member.id] ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          </button>
                           <button onClick={() => openEditModal(member)} title="Edit Profile" style={{ padding: '6px', border: 'none', background: 'rgba(0,102,204,0.1)', color: 'var(--color-ocean-blue)', borderRadius: '6px', cursor: 'pointer' }}><Edit size={14} /></button>
                           
                           {member.status !== 'Resigned' ? (
@@ -541,6 +725,14 @@ const TeamDirectory = () => {
                       </td>
                     )}
                   </tr>
+                  {isAdmin && expandedPermIds[member.id] && (
+                    <tr>
+                      <td colSpan={6} style={{ padding: '0 14px 14px', background: '#FFFFFF' }}>
+                        {renderPermissionMatrix(member)}
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>

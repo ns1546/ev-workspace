@@ -98,22 +98,36 @@ const NovaAssistant = () => {
         [notifications, currentUser?.uid]
     );
     const isMobile = useIsMobile();
+    const userRole = userData?.role || 'Employee';
+    const isAdmin = ['admin', 'administrator', 'partner'].includes(userRole.toLowerCase());
+    const myUid = currentUser?.uid || userData?.uid || userData?.id || '';
+    const myName = userData?.name || currentUser?.displayName || 'Boss';
 
     const [isOpen, setIsOpen] = useState(false);
     const [voiceSpeakReplies, setVoiceSpeakReplies] = useState(false);
+    const memoryStorageKey = myUid ? `nova_memory_v3_${myUid}` : 'nova_memory_v3_guest';
+    const buildWelcomeMessage = () => ([
+        {
+            role: 'assistant',
+            content: `Hello ${myName || 'there'}! I am Nova — your personalized 3D AI Chief of Staff. I have live visibility into ${isAdmin ? 'every task, timer, alarm, client, meeting, note, and team member' : 'your tasks, timers, alarms, notes, and updates'}. Tell me what you need done!`,
+        },
+    ]);
     const [messages, setMessages] = useState(() => {
         try {
-            const saved = localStorage.getItem('nova_memory_v3');
+            const saved = localStorage.getItem(memoryStorageKey);
             if (saved) return JSON.parse(saved);
         } catch (e) { }
-        return [
-            {
-                role: 'assistant',
-                content:
-                    'Hello Boss! I am Nova — your 3D AI Chief of Staff. I have live visibility into every task, timer, alarm, client, meeting, note, and team member. Tell me what you need done!',
-            },
-        ];
+        return buildWelcomeMessage();
     });
+
+    useEffect(() => {
+        try {
+            const saved = localStorage.getItem(memoryStorageKey);
+            setMessages(saved ? JSON.parse(saved) : buildWelcomeMessage());
+        } catch (e) {
+            setMessages(buildWelcomeMessage());
+        }
+    }, [memoryStorageKey]);
     const [input, setInput] = useState('');
     const [novaState, setNovaState] = useState('idle'); // idle, waving, urgent, warning, thinking, speaking, success, error
 
@@ -138,10 +152,6 @@ const NovaAssistant = () => {
     });
 
     const messagesEndRef = useRef(null);
-    const userRole = userData?.role || 'Employee';
-    const isAdmin = ['admin', 'administrator', 'partner'].includes(userRole.toLowerCase());
-    const myUid = currentUser?.uid || userData?.uid || userData?.id || '';
-    const myName = userData?.name || currentUser?.displayName || 'Boss';
 
     // Trigger Nova to peek out from the edge of the screen, wave its hand, and show an expression
     const triggerNovaPeek = (expr, message, badge = 'Nova AI', durationMs = 9500) => {
@@ -314,7 +324,7 @@ const NovaAssistant = () => {
                     12000
                 );
             }
-        }, () => {});
+        }, () => { });
         return () => unsub();
     }, [myUid]);
 
@@ -399,19 +409,19 @@ const NovaAssistant = () => {
     useEffect(() => {
         if (messages.length > 0) {
             const trimmed = messages.length > 24 ? messages.slice(messages.length - 24) : messages;
-            localStorage.setItem('nova_memory_v3', JSON.stringify(trimmed));
+            localStorage.setItem(memoryStorageKey, JSON.stringify(trimmed));
         }
-    }, [messages]);
+    }, [messages, memoryStorageKey]);
 
     const handleClearChat = () => {
         const resetMsg = [
             {
                 role: 'assistant',
-                content: 'Memory refreshed, Boss! Ready for your next command — tasks, alarms, meetings, clients, notes, or team updates.',
+                content: `Memory refreshed, ${myName || 'there'}! Ready for your next command — tasks, alarms, meetings, notes, or updates.`,
             },
         ];
         setMessages(resetMsg);
-        localStorage.setItem('nova_memory_v3', JSON.stringify(resetMsg));
+        localStorage.setItem(memoryStorageKey, JSON.stringify(resetMsg));
     };
 
     const speakReplyIfEnabled = (text) => {
@@ -531,6 +541,9 @@ AVAILABLE TOOLS:
    Creates a full task in Firestore \`tasks\` (shows in My Day & EvoBoard). Priority: High, Medium, Low.
 3. completeTask("taskTitleSubstring")
    Marks a matching pending task (or instant task) as Done immediately!
+   CRITICAL SCOPING RULE: When the user asks to complete "my tasks" or "all my pending tasks", ONLY touch tasks assigned to ${myName} — NEVER complete another team member's tasks!
+4. completeMyPendingTasks()
+   Marks ONLY the current user's (${myName}'s) own pending tasks as Done (strictly filtered to assigneeId === current user). Never affects other users' tasks.
 4. launchInstantTimer("title", "durationMinutes", "assigneeNameOrSelf", "description")
    Launches a live ticking countdown task in \`instant_tasks\` and dispatches a native alert!
 5. setWorkAlarm("label", "HH:MM_24h", "repeatMode_once_weekdays_daily", "spokenVoiceMessage", "commaSeparatedMemberNamesOrAllOptional")
@@ -699,20 +712,51 @@ AVAILABLE TOOLS:
                 return `Created task "${title}" (${priority}, due ${dueDate}) for ${assignee.name}`;
             }
 
+            if (name === 'completeMyPendingTasks') {
+                const myPending = liveData.tasks.filter(
+                    (t) => t.status !== 'Done' && t.status !== 'Archived' && t.assigneeId === myUid
+                );
+                if (myPending.length === 0) {
+                    return `You (${myName}) have no pending tasks to complete.`;
+                }
+                for (const t of myPending) {
+                    await updateDoc(doc(db, 'tasks', t.id), {
+                        status: 'Done',
+                        completedAt: Date.now(),
+                        submittedAt: Date.now(),
+                    });
+                }
+                return `Marked all ${myPending.length} of your (${myName}'s) pending tasks as Done! Other team members' tasks were untouched.`;
+            }
+
             if (name === 'completeTask') {
                 const needle = (args[0] || '').toLowerCase();
                 if (!needle) return 'Please specify which task to complete.';
-                const match = liveData.tasks.find(
+                // Strictly prefer current user's own tasks; non-admins can ONLY complete their own tasks
+                const scopedTasks = isAdmin
+                    ? [
+                        ...liveData.tasks.filter((t) => t.assigneeId === myUid),
+                        ...liveData.tasks.filter((t) => t.assigneeId !== myUid),
+                    ]
+                    : liveData.tasks.filter((t) => t.assigneeId === myUid);
+
+                const match = scopedTasks.find(
                     (t) =>
                         t.status !== 'Done' &&
                         (t.customName || t.taskName || t.title || t.serviceName || '').toLowerCase().includes(needle)
                 );
                 if (match) {
                     const label = match.customName || match.taskName || match.title || 'Task';
-                    await updateDoc(doc(db, 'tasks', match.id), { status: 'Done', completedAt: Date.now() });
+                    await updateDoc(doc(db, 'tasks', match.id), { status: 'Done', completedAt: Date.now(), submittedAt: Date.now() });
                     return `Marked "${label}" as Done!`;
                 }
-                const instMatch = liveData.instantTasks.find(
+                const scopedInstant = isAdmin
+                    ? [
+                        ...liveData.instantTasks.filter((t) => t.assigneeId === myUid),
+                        ...liveData.instantTasks.filter((t) => t.assigneeId !== myUid),
+                    ]
+                    : liveData.instantTasks.filter((t) => t.assigneeId === myUid);
+                const instMatch = scopedInstant.find(
                     (t) => t.status !== 'done' && (t.title || t.taskName || '').toLowerCase().includes(needle)
                 );
                 if (instMatch) {
@@ -723,7 +767,9 @@ AVAILABLE TOOLS:
                     });
                     return `Completed instant timer "${instMatch.title || instMatch.taskName}"!`;
                 }
-                return `No pending task matching "${args[0]}" was found.`;
+                return isAdmin
+                    ? `No pending task matching "${args[0]}" was found.`
+                    : `No pending task assigned to you matching "${args[0]}" was found.`;
             }
 
             if (name === 'launchInstantTimer') {
@@ -945,7 +991,8 @@ AVAILABLE TOOLS:
 
             if (name === 'deleteTask') {
                 const needle = (args[0] || '').toLowerCase();
-                const matches = liveData.tasks.filter((t) =>
+                const pool = isAdmin ? liveData.tasks : liveData.tasks.filter((t) => t.assigneeId === myUid);
+                const matches = pool.filter((t) =>
                     (t.customName || t.taskName || t.title || '').toLowerCase().includes(needle)
                 );
                 if (matches.length === 0) return `No task matching "${args[0]}" found.`;
@@ -956,6 +1003,7 @@ AVAILABLE TOOLS:
             }
 
             if (name === 'makeAnnouncement' || name === 'makeVoiceAnnouncement') {
+                if (!isAdmin) return 'Admin permission required to broadcast announcements to all users.';
                 const isVoice = name === 'makeVoiceAnnouncement';
                 const type = isVoice ? 'voice-announcement' : 'announcement';
                 const docRef = await addDoc(collection(db, 'notifications'), {
@@ -987,6 +1035,7 @@ AVAILABLE TOOLS:
             }
 
             if (name === 'deleteClient') {
+                if (!isAdmin) return 'Admin permission required to delete clients.';
                 const q = query(collection(db, 'clients'), where('name', '==', args[0]));
                 const snapshot = await getDocs(q);
                 if (snapshot.empty) return `Client "${args[0]}" not found.`;
@@ -1016,7 +1065,10 @@ AVAILABLE TOOLS:
             if (name === 'rescheduleTask') {
                 const needle = (args[0] || '').toLowerCase();
                 const newDate = args[1] || new Date().toISOString().split('T')[0];
-                const match = liveData.tasks.find((t) =>
+                const pool = isAdmin
+                    ? [...liveData.tasks.filter((t) => t.assigneeId === myUid), ...liveData.tasks.filter((t) => t.assigneeId !== myUid)]
+                    : liveData.tasks.filter((t) => t.assigneeId === myUid);
+                const match = pool.find((t) =>
                     (t.customName || t.taskName || t.title || t.serviceName || '').toLowerCase().includes(needle)
                 );
                 if (!match) return `No task matching "${args[0]}" found.`;
@@ -1025,6 +1077,7 @@ AVAILABLE TOOLS:
             }
 
             if (name === 'reassignTask') {
+                if (!isAdmin) return 'Admin permission required to reassign tasks to other members.';
                 const needle = (args[0] || '').toLowerCase();
                 const target = resolveAssignee(args[1]);
                 const match = liveData.tasks.find((t) =>
@@ -1032,7 +1085,7 @@ AVAILABLE TOOLS:
                 );
                 if (!match) return `No task matching "${args[0]}" found.`;
                 const taskTitle = match.customName || match.taskName || match.title || 'Task';
-                await updateDoc(doc(db, 'tasks', match.id), { assigneeId: target.id });
+                await updateDoc(doc(db, 'tasks', match.id), { assigneeId: target.id, assignedBy: myUid, assignedByName: myName, assignedAt: Date.now() });
                 await addDoc(collection(db, 'notifications'), {
                     title: 'Task Assigned via Nova',
                     body: `${myName} assigned "${taskTitle}" to you.`,
@@ -1049,7 +1102,10 @@ AVAILABLE TOOLS:
             if (name === 'addTaskNote') {
                 const needle = (args[0] || '').toLowerCase();
                 const noteText = args[1] || '';
-                const match = liveData.tasks.find((t) =>
+                const pool = isAdmin
+                    ? [...liveData.tasks.filter((t) => t.assigneeId === myUid), ...liveData.tasks.filter((t) => t.assigneeId !== myUid)]
+                    : liveData.tasks.filter((t) => t.assigneeId === myUid);
+                const match = pool.find((t) =>
                     (t.customName || t.taskName || t.title || t.serviceName || '').toLowerCase().includes(needle)
                 );
                 if (!match) return `No task matching "${args[0]}" found.`;
@@ -1141,14 +1197,23 @@ AVAILABLE TOOLS:
 
     const activeExpression = isPeeking ? peekExpression : novaState;
 
-    const smartChips = [
-        { label: '⚡ Plan My Day', prompt: 'Build a step-by-step priority plan for my pending and overdue tasks today so I finish the most urgent work first.' },
-        { label: '🔥 Overdue & Blockers', prompt: 'Give me a sharp executive brief of overdue and high-priority tasks right now.' },
-        { label: '⏰ Alarm + Notify Team', prompt: 'Set a work alarm at 10:00 for weekdays called Team Sync and notify all team members.' },
-        { label: '🚀 25m Focus Sprint', prompt: 'Launch a 25 minute Instant Timer for me titled Deep Focus Sprint.' },
-        { label: '💬 Draft Client Update', prompt: 'Write a professional client progress update message based on our active and completed client tasks.' },
-        { label: '📊 Team Workload', prompt: 'Analyze each team member workload and tell me who has the most pending tasks.' },
-    ];
+    const smartChips = isAdmin
+        ? [
+            { label: '⚡ Plan My Day', prompt: 'Build a step-by-step priority plan for my pending and overdue tasks today so I finish the most urgent work first.' },
+            { label: '🔥 Overdue & Blockers', prompt: 'Give me a sharp executive brief of overdue and high-priority tasks right now.' },
+            { label: '⏰ Alarm + Notify Team', prompt: 'Set a work alarm at 10:00 for weekdays called Team Sync and notify all team members.' },
+            { label: '🚀 25m Focus Sprint', prompt: 'Launch a 25 minute Instant Timer for me titled Deep Focus Sprint.' },
+            { label: '💬 Draft Client Update', prompt: 'Write a professional client progress update message based on our active and completed client tasks.' },
+            { label: '📊 Team Workload', prompt: 'Analyze each team member workload and tell me who has the most pending tasks.' },
+        ]
+        : [
+            { label: '⚡ Plan My Day', prompt: `Build a step-by-step priority plan for ${myName}'s pending and overdue tasks today.` },
+            { label: '🔥 My Overdue Tasks', prompt: `List only my (${myName}'s) overdue and high-priority tasks right now.` },
+            { label: '⏰ Set Personal Alarm', prompt: 'Set a personal work alarm for me tomorrow at 09:00 called Morning Focus.' },
+            { label: '🚀 25m Focus Sprint', prompt: 'Launch a 25 minute Instant Timer for me titled Deep Focus Sprint.' },
+            { label: '✅ Finish My Pending', prompt: `Mark only my (${myName}'s) pending tasks as Done.` },
+            { label: '💬 Draft Client Update', prompt: 'Write a concise client progress update based on my completed and active tasks.' },
+        ];
 
     return (
         <>
@@ -1452,7 +1517,7 @@ AVAILABLE TOOLS:
                                                 const tid = al.actionUrl || al.reminderFor;
                                                 if (tid) window.__pendingOpenTaskId = tid;
                                                 if (al.module) {
-                                                    const modMap = { chat: 'whatsapp', alarms: 'alarm', alerts: 'notifications' };
+                                                    const modMap = { chat: 'whatsapp', alarm: 'alarms', alerts: 'notifications' };
                                                     const target = modMap[al.module.toLowerCase()] || al.module;
                                                     window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: target } }));
                                                 }

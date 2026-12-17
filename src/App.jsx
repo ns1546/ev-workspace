@@ -43,6 +43,7 @@ import {
 } from 'lucide-react';
 import DeviceSyncHub, { DeviceSyncListener } from './components/DeviceSyncHub';
 import { initMobileTouchGestures } from './utils/mobileTouchGestures';
+import { hasPageAccess, canEditPage } from './utils/permissions';
 import { isNativeKotlinApp, openNativePowerLab } from './utils/nativeAlertBridge';
 import './index.css';
 import './mobile-app.css';
@@ -240,16 +241,40 @@ const App = () => {
   }, []);
 
   React.useEffect(() => {
+    const VALID_MENUS = new Set([
+      'dashboard', 'linkhub', 'myday', 'evonotes', 'clients', 'evoboard',
+      'meetings', 'whatsapp', 'mailbox', 'team', 'calendar', 'instant',
+      'settings', 'notifications', 'sessionlogs', 'noticeboard', 'performance',
+      'reports', 'analytics', 'database', 'archive', 'errorlogs', 'alarms', 'devicesync'
+    ]);
+    const normalizeMenuKey = (raw) => {
+      if (!raw || typeof raw !== 'string') return 'dashboard';
+      const k = raw.trim().toLowerCase();
+      const map = {
+        chat: 'whatsapp',
+        messages: 'whatsapp',
+        alarm: 'alarms',
+        alerts: 'notifications',
+        tasks: 'evoboard',
+        instant_work: 'instant',
+        mail: 'mailbox',
+        notes: 'evonotes',
+        notices: 'noticeboard',
+        home: 'dashboard',
+      };
+      const resolved = map[k] || k;
+      return VALID_MENUS.has(resolved) ? resolved : 'dashboard';
+    };
+
     const handleNavigate = (e) => {
       if (e.detail?.menu) {
-        setActiveMenu(e.detail.menu);
+        setActiveMenu(normalizeMenuKey(e.detail.menu));
       }
     };
     window.addEventListener('navigate', handleNavigate);
     const handleNativeAction = (e) => {
       const { menu, taskId } = e.detail || {};
-      const modMap = { chat: 'whatsapp', alarms: 'alarm', alerts: 'notifications' };
-      const resolvedMenu = menu ? (modMap[menu.toLowerCase()] || menu) : null;
+      const resolvedMenu = menu ? normalizeMenuKey(menu) : null;
       if (resolvedMenu) setActiveMenu(resolvedMenu);
       if (taskId) {
         window.__pendingOpenTaskId = taskId;
@@ -386,51 +411,53 @@ const App = () => {
         {/* Scrollable Nav Items */}
         <div className="sidebar-nav-scroll">
           {!isSidebarCollapsed && <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-hint)', padding: '6px 10px 3px', textTransform: 'uppercase', letterSpacing: '0.10em' }}>Workspace</div>}
-          <MenuButton icon={<LayoutDashboard size={18} />} label="Dashboard" isActive={activeMenu === 'dashboard'} onClick={() => setActiveMenu('dashboard')} badge={badges['dashboard'] > 0 ? badges['dashboard'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Notebook size={18} />} label="Link Hub" isActive={activeMenu === 'linkhub'} onClick={() => setActiveMenu('linkhub')} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Target size={18} />} label="My Day" isActive={activeMenu === 'myday'} onClick={() => setActiveMenu('myday')} badge={badges['myday'] > 0 ? badges['myday'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<FileText size={18} />} label="Evo Notes" isActive={activeMenu === 'evonotes'} onClick={() => setActiveMenu('evonotes')} badge={badges['evonotes'] > 0 ? badges['evonotes'] : null} isCollapsed={isSidebarCollapsed} />
-          {isAdmin && <MenuButton icon={<Building2 size={18} />} label="Clients & Services" isActive={activeMenu === 'clients'} onClick={() => setActiveMenu('clients')} badge={badges['clients'] > 0 ? badges['clients'] : null} isCollapsed={isSidebarCollapsed} />}
-          {isAdmin && <MenuButton icon={<Briefcase size={18} />} label="Evo Board" isActive={activeMenu === 'evoboard'} onClick={() => setActiveMenu('evoboard')} badge={badges['evoboard'] > 0 ? badges['evoboard'] : null} isCollapsed={isSidebarCollapsed} />}
-          <MenuButton icon={<CheckSquare size={18} />} label="Instant Work" isActive={activeMenu === 'instant'} onClick={() => setActiveMenu('instant')} badge={badges['instant'] > 0 ? badges['instant'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Laptop size={18} />} label="PC & Mobile Link" isActive={activeMenu === 'devicesync'} onClick={() => setActiveMenu('devicesync')} isCollapsed={isSidebarCollapsed} />
+          {hasPageAccess(userData, 'dashboard') && <MenuButton icon={<LayoutDashboard size={18} />} label="Dashboard" isActive={activeMenu === 'dashboard'} onClick={() => setActiveMenu('dashboard')} badge={badges['dashboard'] > 0 ? badges['dashboard'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'linkhub') && <MenuButton icon={<Notebook size={18} />} label="Link Hub" isActive={activeMenu === 'linkhub'} onClick={() => setActiveMenu('linkhub')} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'myday') && <MenuButton icon={<Target size={18} />} label="My Day" isActive={activeMenu === 'myday'} onClick={() => setActiveMenu('myday')} badge={badges['myday'] > 0 ? badges['myday'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'evonotes') && <MenuButton icon={<FileText size={18} />} label="Evo Notes" isActive={activeMenu === 'evonotes'} onClick={() => setActiveMenu('evonotes')} badge={badges['evonotes'] > 0 ? badges['evonotes'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'clients') && <MenuButton icon={<Building2 size={18} />} label="Clients & Services" isActive={activeMenu === 'clients'} onClick={() => setActiveMenu('clients')} badge={badges['clients'] > 0 ? badges['clients'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'evoboard') && <MenuButton icon={<Briefcase size={18} />} label="Evo Board" isActive={activeMenu === 'evoboard'} onClick={() => setActiveMenu('evoboard')} badge={badges['evoboard'] > 0 ? badges['evoboard'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'instant') && <MenuButton icon={<CheckSquare size={18} />} label="Instant Work" isActive={activeMenu === 'instant'} onClick={() => setActiveMenu('instant')} badge={badges['instant'] > 0 ? badges['instant'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'devicesync') && <MenuButton icon={<Laptop size={18} />} label="PC & Mobile Link" isActive={activeMenu === 'devicesync'} onClick={() => setActiveMenu('devicesync')} isCollapsed={isSidebarCollapsed} />}
           
           <div style={{ height: '1px', background: 'var(--border-light)', margin: '6px 6px' }}/>
           {!isSidebarCollapsed && <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-hint)', padding: '6px 10px 3px', textTransform: 'uppercase', letterSpacing: '0.10em' }}>Communication</div>}
-          <MenuButton icon={<Users size={18} />} label="Team Directory" isActive={activeMenu === 'team'} onClick={() => setActiveMenu('team')} badge={badges['team'] > 0 ? badges['team'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Calendar size={18} />} label="Calendar" isActive={activeMenu === 'calendar'} onClick={() => setActiveMenu('calendar')} badge={badges['calendar'] > 0 ? badges['calendar'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Video size={18} />} label="Meetings" isActive={activeMenu === 'meetings'} onClick={() => setActiveMenu('meetings')} badge={badges['meetings'] > 0 ? badges['meetings'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<MessageCircle size={18} />} label="WhatsApp Chat" isActive={activeMenu === 'whatsapp'} onClick={() => setActiveMenu('whatsapp')} badge={badges['whatsapp'] > 0 ? badges['whatsapp'] : null} isCollapsed={isSidebarCollapsed} />
-          <MenuButton icon={<Mail size={18} />} label="Evorise Mail" isActive={activeMenu === 'mailbox'} onClick={() => setActiveMenu('mailbox')} badge={badges['mailbox'] > 0 ? badges['mailbox'] : null} isCollapsed={isSidebarCollapsed} />
+          {hasPageAccess(userData, 'team') && <MenuButton icon={<Users size={18} />} label="Team Directory" isActive={activeMenu === 'team'} onClick={() => setActiveMenu('team')} badge={badges['team'] > 0 ? badges['team'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'calendar') && <MenuButton icon={<Calendar size={18} />} label="Calendar" isActive={activeMenu === 'calendar'} onClick={() => setActiveMenu('calendar')} badge={badges['calendar'] > 0 ? badges['calendar'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'meetings') && <MenuButton icon={<Video size={18} />} label="Meetings" isActive={activeMenu === 'meetings'} onClick={() => setActiveMenu('meetings')} badge={badges['meetings'] > 0 ? badges['meetings'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'whatsapp') && <MenuButton icon={<MessageCircle size={18} />} label="WhatsApp Chat" isActive={activeMenu === 'whatsapp'} onClick={() => setActiveMenu('whatsapp')} badge={badges['whatsapp'] > 0 ? badges['whatsapp'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'mailbox') && <MenuButton icon={<Mail size={18} />} label="Evorise Mail" isActive={activeMenu === 'mailbox'} onClick={() => setActiveMenu('mailbox')} badge={badges['mailbox'] > 0 ? badges['mailbox'] : null} isCollapsed={isSidebarCollapsed} />}
           
           <div style={{ height: '1px', background: 'var(--border-light)', margin: '6px 6px' }}/>
           {!isSidebarCollapsed && <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-hint)', padding: '6px 10px 3px', textTransform: 'uppercase', letterSpacing: '0.10em' }}>Tracking</div>}
-          <MenuButton
-            icon={<Bell size={18} />}
-            label="Notifications"
-            isActive={activeMenu === 'notifications'}
-            onClick={() => setActiveMenu('notifications')}
-            badge={unreadCount > 0 ? unreadCount : null}
-            isCollapsed={isSidebarCollapsed}
-          />
-          {isAdmin && <MenuButton icon={<Activity size={18} />} label="System Audits" isActive={activeMenu === 'sessionlogs'} onClick={() => setActiveMenu('sessionlogs')} badge={badges['sessionlogs'] > 0 ? badges['sessionlogs'] : null} isCollapsed={isSidebarCollapsed} />}
-          <MenuButton icon={<AlertOctagon size={18} />} label="Notice Board" isActive={activeMenu === 'noticeboard'} onClick={() => setActiveMenu('noticeboard')} badge={badges['noticeboard'] > 0 ? badges['noticeboard'] : null} isCollapsed={isSidebarCollapsed} />
-          {isAdmin && <MenuButton icon={<Trophy size={18} />} label="Performance Logs" isActive={activeMenu === 'performance'} onClick={() => setActiveMenu('performance')} badge={badges['performance'] > 0 ? badges['performance'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'notifications') && (
+            <MenuButton
+              icon={<Bell size={18} />}
+              label="Notifications"
+              isActive={activeMenu === 'notifications'}
+              onClick={() => setActiveMenu('notifications')}
+              badge={unreadCount > 0 ? unreadCount : null}
+              isCollapsed={isSidebarCollapsed}
+            />
+          )}
+          {hasPageAccess(userData, 'sessionlogs') && <MenuButton icon={<Activity size={18} />} label="System Audits" isActive={activeMenu === 'sessionlogs'} onClick={() => setActiveMenu('sessionlogs')} badge={badges['sessionlogs'] > 0 ? badges['sessionlogs'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'noticeboard') && <MenuButton icon={<AlertOctagon size={18} />} label="Notice Board" isActive={activeMenu === 'noticeboard'} onClick={() => setActiveMenu('noticeboard')} badge={badges['noticeboard'] > 0 ? badges['noticeboard'] : null} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'performance') && <MenuButton icon={<Trophy size={18} />} label="Performance Logs" isActive={activeMenu === 'performance'} onClick={() => setActiveMenu('performance')} badge={badges['performance'] > 0 ? badges['performance'] : null} isCollapsed={isSidebarCollapsed} />}
           
-          {isAdmin && (
+          {(hasPageAccess(userData, 'reports') || hasPageAccess(userData, 'analytics') || hasPageAccess(userData, 'database') || hasPageAccess(userData, 'archive') || hasPageAccess(userData, 'errorlogs')) && (
             <>
               <div style={{ height: '1px', background: 'var(--border-light)', margin: '6px 6px' }}/>
               {!isSidebarCollapsed && <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-hint)', padding: '6px 10px 3px', textTransform: 'uppercase', letterSpacing: '0.10em' }}>Data & Analytics</div>}
-              <MenuButton icon={<BarChart2 size={18} />} label="Reports" isActive={activeMenu === 'reports'} onClick={() => setActiveMenu('reports')} badge={badges['reports'] > 0 ? badges['reports'] : null} isCollapsed={isSidebarCollapsed} />
-              <MenuButton icon={<Activity size={18} />} label="Deep Analytics" isActive={activeMenu === 'analytics'} onClick={() => setActiveMenu('analytics')} badge={badges['analytics'] > 0 ? badges['analytics'] : null} isCollapsed={isSidebarCollapsed} />
-              <MenuButton icon={<Database size={18} />} label="Database" isActive={activeMenu === 'database'} onClick={() => setActiveMenu('database')} badge={badges['database'] > 0 ? badges['database'] : null} isCollapsed={isSidebarCollapsed} />
-              <MenuButton icon={<Archive size={18} />} label="Data Archive" isActive={activeMenu === 'archive'} onClick={() => setActiveMenu('archive')} badge={badges['archive'] > 0 ? badges['archive'] : null} isCollapsed={isSidebarCollapsed} />
-              <MenuButton icon={<AlertOctagon size={18} />} label="Error Logs" isActive={activeMenu === 'errorlogs'} onClick={() => setActiveMenu('errorlogs')} badge={badges['errorlogs'] > 0 ? badges['errorlogs'] : null} isCollapsed={isSidebarCollapsed} />
+              {hasPageAccess(userData, 'reports') && <MenuButton icon={<BarChart2 size={18} />} label="Reports" isActive={activeMenu === 'reports'} onClick={() => setActiveMenu('reports')} badge={badges['reports'] > 0 ? badges['reports'] : null} isCollapsed={isSidebarCollapsed} />}
+              {hasPageAccess(userData, 'analytics') && <MenuButton icon={<Activity size={18} />} label="Deep Analytics" isActive={activeMenu === 'analytics'} onClick={() => setActiveMenu('analytics')} badge={badges['analytics'] > 0 ? badges['analytics'] : null} isCollapsed={isSidebarCollapsed} />}
+              {hasPageAccess(userData, 'database') && <MenuButton icon={<Database size={18} />} label="Database" isActive={activeMenu === 'database'} onClick={() => setActiveMenu('database')} badge={badges['database'] > 0 ? badges['database'] : null} isCollapsed={isSidebarCollapsed} />}
+              {hasPageAccess(userData, 'archive') && <MenuButton icon={<Archive size={18} />} label="Data Archive" isActive={activeMenu === 'archive'} onClick={() => setActiveMenu('archive')} badge={badges['archive'] > 0 ? badges['archive'] : null} isCollapsed={isSidebarCollapsed} />}
+              {hasPageAccess(userData, 'errorlogs') && <MenuButton icon={<AlertOctagon size={18} />} label="Error Logs" isActive={activeMenu === 'errorlogs'} onClick={() => setActiveMenu('errorlogs')} badge={badges['errorlogs'] > 0 ? badges['errorlogs'] : null} isCollapsed={isSidebarCollapsed} />}
             </>
           )}
 
           <div style={{ height: '1px', background: 'var(--border-light)', margin: '6px 6px' }}/>
-          {isAdmin && <MenuButton icon={<Settings size={17} />} label="Settings" isActive={activeMenu === 'settings'} onClick={() => setActiveMenu('settings')} isCollapsed={isSidebarCollapsed} />}
+          {hasPageAccess(userData, 'settings') && <MenuButton icon={<Settings size={17} />} label="Settings" isActive={activeMenu === 'settings'} onClick={() => setActiveMenu('settings')} isCollapsed={isSidebarCollapsed} />}
         </div>
 
         {/* Pinned Profile Footer */}
@@ -631,40 +658,53 @@ const App = () => {
         {/* Dynamic Workspace Content */}
         <main className={`main-content glass-panel ${isFullHeight ? 'full-height-mobile' : ''}`} style={{ flex: 1, overflowY: 'auto', position: 'relative', padding: isMobile ? (isFullHeight ? '0' : '16px') : '30px' }}>
           <GlobalErrorBoundary key={activeMenu}>
-            {activeMenu === 'dashboard' && <Dashboard />}
-            {activeMenu === 'linkhub' && <LinkHub />}
-            {activeMenu === 'myday' && <MyDay />}
-            {activeMenu === 'evonotes' && <EvoNotes />}
-            {activeMenu === 'clients' && <ClientManagement />}
-            {activeMenu === 'evoboard' && <EvoBoard />}
-            {activeMenu === 'meetings' && <Meetings />}
-            {activeMenu === 'whatsapp' && <WhatsApp />}
-            {activeMenu === 'mailbox' && <Mailbox />}
-            {activeMenu === 'team' && <TeamDirectory />}
-            {activeMenu === 'calendar' && <CalendarView />}
-            {activeMenu === 'instant' && <InstantWork />}
-            {activeMenu === 'settings' && <SystemSettings />}
-            {activeMenu === 'notifications' && <NotificationCenter />}
-            {activeMenu === 'sessionlogs' && <SessionLogs />}
-            {activeMenu === 'noticeboard' && <NoticeBoard />}
-            {activeMenu === 'performance' && <PerformancePage />}
-            {activeMenu === 'reports' && <ReportsPage />}
-            {activeMenu === 'analytics' && <AdvancedAnalytics />}
-            {activeMenu === 'database' && <DatabaseView />}
-            {activeMenu === 'archive' && <ArchiveTrash />}
-            {activeMenu === 'errorlogs' && <ErrorLogsPage />}
-            {activeMenu === 'alarms' && <WorkAlarms />}
-            {activeMenu === 'devicesync' && <DeviceSyncHub />}
+            {!hasPageAccess(userData, activeMenu) ? (
+              <div style={{ padding: '40px 20px', textAlign: 'center', maxWidth: 420, margin: '40px auto', background: '#FFFFFF', borderRadius: 20, border: '1px solid rgba(15,23,42,0.08)', boxShadow: '0 4px 16px rgba(15,23,42,0.05)' }}>
+                <Lock size={34} color="#EF4444" style={{ marginBottom: 12 }} />
+                <h3 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800, color: '#0F172A' }}>Access Restricted</h3>
+                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: '#64748B' }}>
+                  You do not have permission to view this page. Contact an Admin to request access.
+                </p>
+                <button type="button" onClick={() => setActiveMenu('dashboard')} style={{ border: 'none', borderRadius: 12, padding: '10px 18px', background: '#0066CC', color: '#FFFFFF', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>
+                  Back to Dashboard
+                </button>
+              </div>
+            ) : (
+              <>
+                {activeMenu === 'dashboard' && <Dashboard />}
+                {activeMenu === 'linkhub' && <LinkHub />}
+                {activeMenu === 'myday' && <MyDay />}
+                {activeMenu === 'evonotes' && <EvoNotes />}
+                {activeMenu === 'clients' && <ClientManagement />}
+                {activeMenu === 'evoboard' && <EvoBoard />}
+                {activeMenu === 'meetings' && <Meetings />}
+                {activeMenu === 'whatsapp' && <WhatsApp />}
+                {activeMenu === 'mailbox' && <Mailbox />}
+                {activeMenu === 'team' && <TeamDirectory />}
+                {activeMenu === 'calendar' && <CalendarView />}
+                {activeMenu === 'instant' && <InstantWork />}
+                {activeMenu === 'settings' && <SystemSettings />}
+                {activeMenu === 'notifications' && <NotificationCenter />}
+                {activeMenu === 'sessionlogs' && <SessionLogs />}
+                {activeMenu === 'noticeboard' && <NoticeBoard />}
+                {activeMenu === 'performance' && <PerformancePage />}
+                {activeMenu === 'reports' && <ReportsPage />}
+                {activeMenu === 'analytics' && <AdvancedAnalytics />}
+                {activeMenu === 'database' && <DatabaseView />}
+                {activeMenu === 'archive' && <ArchiveTrash />}
+                {activeMenu === 'errorlogs' && <ErrorLogsPage />}
+                {activeMenu === 'alarms' && <WorkAlarms />}
+                {activeMenu === 'devicesync' && <DeviceSyncHub />}
+              </>
+            )}
           </GlobalErrorBoundary>
         </main>
       </div>
 
       {/* ══ MOBILE FAB — context-aware primary action button ══ */}
       {isMobile && (
-        ['clients', 'evonotes', 'noticeboard', 'mailbox'].includes(activeMenu) ||
-        (activeMenu === 'evoboard' && isAdmin) ||
-        (activeMenu === 'team' && isAdmin) ||
-        (activeMenu === 'instant' && isAdmin)
+        ['evonotes', 'mailbox'].includes(activeMenu) ||
+        (['clients', 'noticeboard', 'evoboard', 'team', 'instant'].includes(activeMenu) && canEditPage(userData, activeMenu))
       ) && (
         <button
           className="mobile-fab"
@@ -796,79 +836,101 @@ const App = () => {
                 <div className="mob-hub-tile__icon" style={{ background: 'linear-gradient(135deg, #0066CC, #38BDF8)', color: '#FFF' }}><Zap size={20} /></div>
                 <span className="mob-hub-tile__label">Nova 3D AI</span>
               </button>
-              {isAdmin && (
+              {hasPageAccess(userData, 'evoboard') && (
                 <button className={`mob-hub-tile ${activeMenu === 'evoboard' ? 'active' : ''}`} onClick={() => mobileNavNavigate('evoboard')}>
                   <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,102,204,0.12)', color: '#0066CC' }}><Briefcase size={20} /></div>
                   {badges?.evoboard > 0 && <span className="mob-hub-tile__badge">{badges.evoboard > 9 ? '9+' : badges.evoboard}</span>}
                   <span className="mob-hub-tile__label">EvoBoard</span>
                 </button>
               )}
-              {isAdmin && (
+              {hasPageAccess(userData, 'clients') && (
                 <button className={`mob-hub-tile ${activeMenu === 'clients' ? 'active' : ''}`} onClick={() => mobileNavNavigate('clients')}>
                   <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.12)', color: '#FF6820' }}><Building2 size={20} /></div>
                   <span className="mob-hub-tile__label">Clients</span>
                 </button>
               )}
-              <button className={`mob-hub-tile ${activeMenu === 'notifications' ? 'active' : ''}`} onClick={() => mobileNavNavigate('notifications')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,59,48,0.12)', color: '#FF3B30' }}><Bell size={20} /></div>
-                {unreadCount > 0 && <span className="mob-hub-tile__badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
-                <span className="mob-hub-tile__label">Alerts</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'alarms' ? 'active' : ''}`} onClick={() => mobileNavNavigate('alarms')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.14)', color: '#FF6820' }}><AlarmClock size={20} /></div>
-                <span className="mob-hub-tile__label">Alarms</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'calendar' ? 'active' : ''}`} onClick={() => mobileNavNavigate('calendar')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,122,255,0.12)', color: '#007AFF' }}><Calendar size={20} /></div>
-                <span className="mob-hub-tile__label">Calendar</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'meetings' ? 'active' : ''}`} onClick={() => mobileNavNavigate('meetings')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(139,92,246,0.12)', color: '#8B5CF6' }}><Video size={20} /></div>
-                <span className="mob-hub-tile__label">Meetings</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'mailbox' ? 'active' : ''}`} onClick={() => mobileNavNavigate('mailbox')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,149,0,0.12)', color: '#FF9500' }}><Mail size={20} /></div>
-                <span className="mob-hub-tile__label">Mail</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'noticeboard' ? 'active' : ''}`} onClick={() => mobileNavNavigate('noticeboard')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(239,68,68,0.12)', color: '#EF4444' }}><AlertOctagon size={20} /></div>
-                <span className="mob-hub-tile__label">Notices</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'evonotes' ? 'active' : ''}`} onClick={() => mobileNavNavigate('evonotes')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B' }}><FileText size={20} /></div>
-                <span className="mob-hub-tile__label">Evo Notes</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'team' ? 'active' : ''}`} onClick={() => mobileNavNavigate('team')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(52,199,89,0.12)', color: '#34C759' }}><Users size={20} /></div>
-                <span className="mob-hub-tile__label">Team</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'linkhub' ? 'active' : ''}`} onClick={() => mobileNavNavigate('linkhub')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,150,136,0.12)', color: '#009688' }}><Notebook size={20} /></div>
-                <span className="mob-hub-tile__label">Link Hub</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'instant' ? 'active' : ''}`} onClick={() => mobileNavNavigate('instant')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.12)', color: '#FF6820' }}><CheckSquare size={20} /></div>
-                <span className="mob-hub-tile__label">Instant</span>
-              </button>
-              <button className={`mob-hub-tile ${activeMenu === 'devicesync' ? 'active' : ''}`} onClick={() => mobileNavNavigate('devicesync')}>
-                <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,102,204,0.12)', color: '#0066CC' }}><Laptop size={20} /></div>
-                <span className="mob-hub-tile__label">PC Link</span>
-              </button>
+              {hasPageAccess(userData, 'notifications') && (
+                <button className={`mob-hub-tile ${activeMenu === 'notifications' ? 'active' : ''}`} onClick={() => mobileNavNavigate('notifications')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,59,48,0.12)', color: '#FF3B30' }}><Bell size={20} /></div>
+                  {unreadCount > 0 && <span className="mob-hub-tile__badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+                  <span className="mob-hub-tile__label">Alerts</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'alarms') && (
+                <button className={`mob-hub-tile ${activeMenu === 'alarms' ? 'active' : ''}`} onClick={() => mobileNavNavigate('alarms')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.14)', color: '#FF6820' }}><AlarmClock size={20} /></div>
+                  <span className="mob-hub-tile__label">Alarms</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'calendar') && (
+                <button className={`mob-hub-tile ${activeMenu === 'calendar' ? 'active' : ''}`} onClick={() => mobileNavNavigate('calendar')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,122,255,0.12)', color: '#007AFF' }}><Calendar size={20} /></div>
+                  <span className="mob-hub-tile__label">Calendar</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'meetings') && (
+                <button className={`mob-hub-tile ${activeMenu === 'meetings' ? 'active' : ''}`} onClick={() => mobileNavNavigate('meetings')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(139,92,246,0.12)', color: '#8B5CF6' }}><Video size={20} /></div>
+                  <span className="mob-hub-tile__label">Meetings</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'mailbox') && (
+                <button className={`mob-hub-tile ${activeMenu === 'mailbox' ? 'active' : ''}`} onClick={() => mobileNavNavigate('mailbox')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,149,0,0.12)', color: '#FF9500' }}><Mail size={20} /></div>
+                  <span className="mob-hub-tile__label">Mail</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'noticeboard') && (
+                <button className={`mob-hub-tile ${activeMenu === 'noticeboard' ? 'active' : ''}`} onClick={() => mobileNavNavigate('noticeboard')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(239,68,68,0.12)', color: '#EF4444' }}><AlertOctagon size={20} /></div>
+                  <span className="mob-hub-tile__label">Notices</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'evonotes') && (
+                <button className={`mob-hub-tile ${activeMenu === 'evonotes' ? 'active' : ''}`} onClick={() => mobileNavNavigate('evonotes')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B' }}><FileText size={20} /></div>
+                  <span className="mob-hub-tile__label">Evo Notes</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'team') && (
+                <button className={`mob-hub-tile ${activeMenu === 'team' ? 'active' : ''}`} onClick={() => mobileNavNavigate('team')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(52,199,89,0.12)', color: '#34C759' }}><Users size={20} /></div>
+                  <span className="mob-hub-tile__label">Team</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'linkhub') && (
+                <button className={`mob-hub-tile ${activeMenu === 'linkhub' ? 'active' : ''}`} onClick={() => mobileNavNavigate('linkhub')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,150,136,0.12)', color: '#009688' }}><Notebook size={20} /></div>
+                  <span className="mob-hub-tile__label">Link Hub</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'instant') && (
+                <button className={`mob-hub-tile ${activeMenu === 'instant' ? 'active' : ''}`} onClick={() => mobileNavNavigate('instant')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.12)', color: '#FF6820' }}><CheckSquare size={20} /></div>
+                  <span className="mob-hub-tile__label">Instant</span>
+                </button>
+              )}
+              {hasPageAccess(userData, 'devicesync') && (
+                <button className={`mob-hub-tile ${activeMenu === 'devicesync' ? 'active' : ''}`} onClick={() => mobileNavNavigate('devicesync')}>
+                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(0,102,204,0.12)', color: '#0066CC' }}><Laptop size={20} /></div>
+                  <span className="mob-hub-tile__label">PC Link</span>
+                </button>
+              )}
             </div>
 
-            {/* Admin Section */}
-            {isAdmin && (
+            {/* Admin / Granted Analytics Section */}
+            {(hasPageAccess(userData, 'performance') || hasPageAccess(userData, 'reports') || hasPageAccess(userData, 'analytics') || hasPageAccess(userData, 'sessionlogs') || hasPageAccess(userData, 'database') || hasPageAccess(userData, 'archive') || hasPageAccess(userData, 'errorlogs') || hasPageAccess(userData, 'settings')) && (
               <div className="mobile-more-section">
                 <div className="mobile-more-section-title">Admin & Analytics</div>
                 <div className="mob-more-group-card">
-                  <MobileMoreItem id="more-performance" isActive={activeMenu === 'performance'} icon={<Trophy size={18} />} iconBg="rgba(245,158,11,0.12)" iconColor="#f59e0b" label="Performance Logs" onClick={() => mobileNavNavigate('performance')} />
-                  <MobileMoreItem id="more-reports" isActive={activeMenu === 'reports'} icon={<BarChart2 size={18} />} iconBg="rgba(0,96,223,0.12)" iconColor="var(--blue)" label="Reports" onClick={() => mobileNavNavigate('reports')} />
-                  <MobileMoreItem id="more-analytics" isActive={activeMenu === 'analytics'} icon={<Activity size={18} />} iconBg="rgba(42,159,175,0.12)" iconColor="var(--teal)" label="Deep Analytics" onClick={() => mobileNavNavigate('analytics')} />
-                  <MobileMoreItem id="more-sessionlogs" isActive={activeMenu === 'sessionlogs'} icon={<Activity size={18} />} iconBg="rgba(42,159,175,0.12)" iconColor="var(--teal)" label="System Audits" onClick={() => mobileNavNavigate('sessionlogs')} />
-                  <MobileMoreItem id="more-database" isActive={activeMenu === 'database'} icon={<Database size={18} />} iconBg="rgba(139,92,246,0.12)" iconColor="#8b5cf6" label="Database" onClick={() => mobileNavNavigate('database')} />
-                  <MobileMoreItem id="more-archive" isActive={activeMenu === 'archive'} icon={<Archive size={18} />} iconBg="rgba(100,100,100,0.12)" iconColor="var(--text-secondary)" label="Data Archive" onClick={() => mobileNavNavigate('archive')} />
-                  <MobileMoreItem id="more-errorlogs" isActive={activeMenu === 'errorlogs'} icon={<AlertOctagon size={18} />} iconBg="rgba(200,32,32,0.12)" iconColor="var(--red)" label="Error Logs" onClick={() => mobileNavNavigate('errorlogs')} />
-                  <MobileMoreItem id="more-settings" isActive={activeMenu === 'settings'} icon={<Settings size={18} />} iconBg="rgba(0,96,223,0.10)" iconColor="var(--blue)" label="Settings" onClick={() => mobileNavNavigate('settings')} />
+                  {hasPageAccess(userData, 'performance') && <MobileMoreItem id="more-performance" isActive={activeMenu === 'performance'} icon={<Trophy size={18} />} iconBg="rgba(245,158,11,0.12)" iconColor="#f59e0b" label="Performance Logs" onClick={() => mobileNavNavigate('performance')} />}
+                  {hasPageAccess(userData, 'reports') && <MobileMoreItem id="more-reports" isActive={activeMenu === 'reports'} icon={<BarChart2 size={18} />} iconBg="rgba(0,96,223,0.12)" iconColor="var(--blue)" label="Reports" onClick={() => mobileNavNavigate('reports')} />}
+                  {hasPageAccess(userData, 'analytics') && <MobileMoreItem id="more-analytics" isActive={activeMenu === 'analytics'} icon={<Activity size={18} />} iconBg="rgba(42,159,175,0.12)" iconColor="var(--teal)" label="Deep Analytics" onClick={() => mobileNavNavigate('analytics')} />}
+                  {hasPageAccess(userData, 'sessionlogs') && <MobileMoreItem id="more-sessionlogs" isActive={activeMenu === 'sessionlogs'} icon={<Activity size={18} />} iconBg="rgba(42,159,175,0.12)" iconColor="var(--teal)" label="System Audits" onClick={() => mobileNavNavigate('sessionlogs')} />}
+                  {hasPageAccess(userData, 'database') && <MobileMoreItem id="more-database" isActive={activeMenu === 'database'} icon={<Database size={18} />} iconBg="rgba(139,92,246,0.12)" iconColor="#8b5cf6" label="Database" onClick={() => mobileNavNavigate('database')} />}
+                  {hasPageAccess(userData, 'archive') && <MobileMoreItem id="more-archive" isActive={activeMenu === 'archive'} icon={<Archive size={18} />} iconBg="rgba(100,100,100,0.12)" iconColor="var(--text-secondary)" label="Data Archive" onClick={() => mobileNavNavigate('archive')} />}
+                  {hasPageAccess(userData, 'errorlogs') && <MobileMoreItem id="more-errorlogs" isActive={activeMenu === 'errorlogs'} icon={<AlertOctagon size={18} />} iconBg="rgba(200,32,32,0.12)" iconColor="var(--red)" label="Error Logs" onClick={() => mobileNavNavigate('errorlogs')} />}
+                  {hasPageAccess(userData, 'settings') && <MobileMoreItem id="more-settings" isActive={activeMenu === 'settings'} icon={<Settings size={18} />} iconBg="rgba(0,96,223,0.10)" iconColor="var(--blue)" label="Settings" onClick={() => mobileNavNavigate('settings')} />}
                 </div>
               </div>
             )}

@@ -168,7 +168,7 @@ const NotificationCenter = () => {
                   if (notif.module === 'nova') {
                     window.dispatchEvent(new CustomEvent('open-nova-assistant'));
                   } else if (notif.module) {
-                    const modMap = { chat: 'whatsapp', alarms: 'alarm', alerts: 'notifications' };
+                    const modMap = { chat: 'whatsapp', alarm: 'alarms', alerts: 'notifications' };
                     const targetMenu = modMap[notif.module.toLowerCase()] || notif.module;
                     window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: targetMenu } }));
                   } else if (targetTaskId) {
