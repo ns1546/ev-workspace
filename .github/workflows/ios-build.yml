@@ -9,11 +9,12 @@ on:
       - 'ios/**'
       - 'package.json'
       - 'capacitor.config.json'
+      - '.github/workflows/ios-build.yml'
 
 jobs:
   build-ios:
     name: Build Evorise iPhone IPA
-    runs-on: macos-latest
+    runs-on: macos-13
 
     steps:
       - name: Checkout repository
