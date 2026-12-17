@@ -165,8 +165,8 @@ const EvoNotes = () => {
     };
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', minHeight: '100%' }}>
-        <div style={{ flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 16px 100px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', height: '100%', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 16px 100px' }}>
           {notes.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '60px 20px', color: '#8E8E93' }}>
               <FileText size={40} style={{ opacity: 0.3, marginBottom: '12px' }} />

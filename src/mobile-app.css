@@ -175,10 +175,15 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Full-height pages (WhatsApp, EvoNotes, MyDay, NoticeBoard, Meetings, Performance) get zero padding & hidden overflow */
+  /* Full-height pages (WhatsApp, EvoNotes, MyDay, NoticeBoard, Meetings, Performance, Alarms) get zero padding & hidden overflow */
   .main-content.full-height-mobile {
     padding: 0 !important;
     overflow: hidden !important;
+  }
+
+  .main-content.full-height-mobile > .mob-page {
+    height: 100%;
+    min-height: 0;
   }
 
 

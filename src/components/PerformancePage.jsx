@@ -80,14 +80,14 @@ const PerformancePage = () => {
     if (mobileMember) {
       const sortedTasks = [...(mobileMember.myTasks || [])].sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', minHeight: '100%' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', height: '100%', overflow: 'hidden' }}>
           {/* Inline back bar */}
-          <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px', background: '#F2F2F7', borderBottom: '0.5px solid #E5E5EA' }}>
+          <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px', background: '#F2F2F7', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}>
             <button onClick={() => setMobileMember(null)} style={{ background: 'none', border: 'none', color: '#007AFF', fontSize: '16px', fontWeight: 600, cursor: 'pointer', padding: '0', display: 'flex', alignItems: 'center', gap: '4px', minHeight: 0 }}>
               ‹ Back
             </button>
           </div>
-          <div style={{ flex: 1, overflowY: 'auto', padding: '16px 16px 100px' }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px 100px' }}>
             {/* Profile */}
             <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '14px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
               <div style={{ width: '56px', height: '56px', borderRadius: '16px', background: '#007AFF', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', fontWeight: 800, overflow: 'hidden', flexShrink: 0 }}>
@@ -137,8 +137,8 @@ const PerformancePage = () => {
     }
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', minHeight: '100%' }}>
-        <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px 100px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', background: '#F2F2F7', height: '100%', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 16px 100px' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#8E8E93', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '10px' }}>Team Ranking</div>
           <div style={{ background: '#FFFFFF', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
             {leaderboard.map((member, idx) => {

@@ -84,6 +84,8 @@ import TaskReminderService from './components/TaskReminderService';
 import DynamicIsland from './components/DynamicIsland';
 import GlobalHotkeys from './components/GlobalHotkeys';
 import InstallAppPrompt from './components/InstallAppPrompt';
+import AppUpdatePrompt from './components/AppUpdatePrompt';
+import { APP_VERSION } from './utils/appVersion';
 import LinkHub from './components/LinkHub';
 import ControlCenter from './components/ControlCenter';
 import WorkAlarms from './components/WorkAlarms';
@@ -939,6 +941,7 @@ const App = () => {
             <div className="mobile-more-section">
               <div className="mobile-more-section-title">Account</div>
               <div className="mob-more-group-card">
+                <MobileMoreItem id="more-updates" isActive={false} icon={<Activity size={18} />} iconBg="rgba(0,122,255,0.12)" iconColor="#007AFF" label={`App Updates (v${APP_VERSION})`} onClick={() => { setIsMobileMoreOpen(false); window.dispatchEvent(new CustomEvent('evorise-open-update-modal')); }} />
                 <MobileMoreItem id="more-lock" isActive={false} icon={<Lock size={18} />} iconBg="rgba(240,115,32,0.12)" iconColor="var(--orange)" label="Lock Workspace" onClick={() => { lockSystem(); setIsMobileMoreOpen(false); }} />
                 <MobileMoreItem id="more-signout" isActive={false} icon={<LogOut size={18} />} iconBg="rgba(200,32,32,0.10)" iconColor="var(--red)" label="Sign Out" onClick={() => { logout(); setIsMobileMoreOpen(false); }} />
               </div>
@@ -1041,6 +1044,7 @@ const App = () => {
       <DeviceSyncListener />
       <GlobalHotkeys />
       <InstallAppPrompt />
+      <AppUpdatePrompt userData={userData} />
     </div>
   );
 };

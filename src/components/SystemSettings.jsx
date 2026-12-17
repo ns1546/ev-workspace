@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { db } from '../firebase';
-import { collection, getDocs, writeBatch, doc, deleteDoc } from 'firebase/firestore';
+import { collection, getDocs, writeBatch, doc, deleteDoc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Download, Upload, AlertOctagon, Settings as SettingsIcon, Shield, Database, Smartphone, HardDrive, Clock, LocateFixed, ChevronRight, LayoutDashboard, Keyboard, LogOut, Target } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSettings } from '../contexts/SettingsContext';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { APP_VERSION } from '../utils/appVersion';
 
 const COLLECTIONS = [
   'users', 'session_logs', 'tasks', 'clients', 'client_services', 
@@ -35,6 +36,58 @@ const SystemSettings = () => {
   const [resetStep, setResetStep] = useState(0); // 0: initial, 1: confirm 1, 2: confirm 2, 3: final
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [isResetLocked, setIsResetLocked] = useState(true);
+  const [releaseForm, setReleaseForm] = useState({
+    latestVersion: APP_VERSION,
+    releaseNotes: '',
+    androidApkUrl: '',
+    iosIpaUrl: '',
+    forceUpdate: false,
+  });
+  const [savingRelease, setSavingRelease] = useState(false);
+  const [releaseSavedMsg, setReleaseSavedMsg] = useState('');
+
+  useEffect(() => {
+    getDoc(doc(db, 'system', 'appRelease'))
+      .then((snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setReleaseForm({
+            latestVersion: d.latestVersion || APP_VERSION,
+            releaseNotes: d.releaseNotes || '',
+            androidApkUrl: d.androidApkUrl || '',
+            iosIpaUrl: d.iosIpaUrl || '',
+            forceUpdate: Boolean(d.forceUpdate),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const publishAppRelease = async () => {
+    if (!releaseForm.latestVersion.trim()) return;
+    setSavingRelease(true);
+    setReleaseSavedMsg('');
+    try {
+      await setDoc(
+        doc(db, 'system', 'appRelease'),
+        {
+          latestVersion: releaseForm.latestVersion.trim(),
+          releaseNotes: releaseForm.releaseNotes.trim(),
+          androidApkUrl: releaseForm.androidApkUrl.trim(),
+          iosIpaUrl: releaseForm.iosIpaUrl.trim(),
+          forceUpdate: Boolean(releaseForm.forceUpdate),
+          publishedAt: serverTimestamp(),
+          publishedBy: userData?.name || 'Admin',
+        },
+        { merge: true }
+      );
+      setReleaseSavedMsg('Published to all Android & iOS users!');
+    } catch (err) {
+      setReleaseSavedMsg('Failed: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingRelease(false);
+    }
+  };
 
   // Check if user is admin
   const userRole = userData?.role || 'Employee';
@@ -303,6 +356,70 @@ const SystemSettings = () => {
               >
                 {isRestoring ? <span style={{ color: '#8e8e93', fontSize: '15px' }}>Restoring...</span> : null}
               </MobileSettingRow>
+            </div>
+
+            {/* APP UPDATES & RELEASE MANAGER */}
+            <div style={{ fontSize: '13px', color: '#8e8e93', textTransform: 'uppercase', marginBottom: '6px', marginLeft: '32px' }}>App Updates (v{APP_VERSION})</div>
+            <div style={{ backgroundColor: 'white', borderRadius: '10px', overflow: 'hidden', margin: '0 16px 24px 16px', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>Publish Update to All Users</span>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('evorise-open-update-modal'))}
+                  style={{ background: '#EFF6FF', color: '#007AFF', border: 'none', borderRadius: '8px', padding: '6px 10px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Check Now
+                </button>
+              </div>
+              <input
+                type="text"
+                placeholder="Latest Version (e.g. 2.2.0)"
+                value={releaseForm.latestVersion}
+                onChange={(e) => setReleaseForm((p) => ({ ...p, latestVersion: e.target.value }))}
+                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '14px', boxSizing: 'border-box' }}
+              />
+              <input
+                type="text"
+                placeholder="Android APK Direct URL (.apk or GitHub Release)"
+                value={releaseForm.androidApkUrl}
+                onChange={(e) => setReleaseForm((p) => ({ ...p, androidApkUrl: e.target.value }))}
+                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '14px', boxSizing: 'border-box' }}
+              />
+              <input
+                type="text"
+                placeholder="iOS IPA / TestFlight URL"
+                value={releaseForm.iosIpaUrl}
+                onChange={(e) => setReleaseForm((p) => ({ ...p, iosIpaUrl: e.target.value }))}
+                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '14px', boxSizing: 'border-box' }}
+              />
+              <textarea
+                placeholder="What's new in this update..."
+                rows={2}
+                value={releaseForm.releaseNotes}
+                onChange={(e) => setReleaseForm((p) => ({ ...p, releaseNotes: e.target.value }))}
+                style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '14px', boxSizing: 'border-box', resize: 'vertical' }}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#334155', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={releaseForm.forceUpdate}
+                  onChange={(e) => setReleaseForm((p) => ({ ...p, forceUpdate: e.target.checked }))}
+                />
+                Require update (cannot dismiss)
+              </label>
+              {releaseSavedMsg && (
+                <div style={{ fontSize: '12.5px', fontWeight: 600, color: releaseSavedMsg.startsWith('Failed') ? '#DC2626' : '#16A34A' }}>
+                  {releaseSavedMsg}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={publishAppRelease}
+                disabled={savingRelease}
+                style={{ width: '100%', padding: '11px', borderRadius: '10px', border: 'none', background: '#007AFF', color: '#FFF', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {savingRelease ? 'Publishing...' : 'Push Update Prompt to All Users'}
+              </button>
             </div>
 
             {/* SHORTCUTS SECTION */}

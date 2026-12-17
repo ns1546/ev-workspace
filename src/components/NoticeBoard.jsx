@@ -134,10 +134,10 @@ const NoticeBoard = () => {
   // ── MOBILE NATIVE RENDER ───────────────────────────────────────
   if (isMobile) {
     return (
-      <div className="mob-page" style={{ background:'#F2F2F7', paddingBottom:0 }}>
+      <div className="mob-page" style={{ background:'#F2F2F7', paddingBottom:0, height:'100%', minHeight:0, overflow:'hidden' }}>
 
         {/* ── Feed ─────────────────────────────────── */}
-        <div style={{ flex:1, overflowY:'auto', paddingBottom:120 }}>
+        <div style={{ flex:1, minHeight:0, overflowY:'auto', WebkitOverflowScrolling:'touch', paddingBottom:120 }}>
           {activeNotices.length === 0 && (
             <div className="mob-empty">
               <div className="mob-empty__icon"><Megaphone size={36} color="#8E8E93" /></div>
