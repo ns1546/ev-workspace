@@ -32,15 +32,13 @@ jobs:
           npm ci
           npm run build
 
-      - name: Sync Capacitor iOS & install CocoaPods
-        run: |
-          npx cap sync ios
-          cd ios/App && pod install
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
 
       - name: Build unsigned iOS .app archive
         run: |
           xcodebuild \
-            -workspace ios/App/App.xcworkspace \
+            -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
