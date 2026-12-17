@@ -220,12 +220,43 @@ export default function AppUpdatePrompt({ userData }) {
                   background: status === 'error' ? '#FEF2F2' : status === 'permission_required' ? '#FFFBEB' : '#EFF6FF',
                   color: status === 'error' ? '#DC2626' : status === 'permission_required' ? '#B45309' : '#1D4ED8',
                   display: 'flex',
-                  alignItems: 'center',
+                  flexDirection: 'column',
                   gap: '8px',
+                  wordBreak: 'break-word',
+                  overflowWrap: 'anywhere',
                 }}
               >
-                {status === 'downloading' ? <RefreshCw size={14} className="spin" /> : <AlertTriangle size={14} />}
-                <span>{statusMessage}</span>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                  <span style={{ flexShrink: 0, marginTop: '2px' }}>
+                    {status === 'downloading' ? <RefreshCw size={14} className="spin" /> : <AlertTriangle size={14} />}
+                  </span>
+                  <span style={{ minWidth: 0, flex: 1 }}>{statusMessage}</span>
+                </div>
+                {status === 'error' && downloadUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.EvoriseNative?.openExternalUrl) {
+                        window.EvoriseNative.openExternalUrl(downloadUrl);
+                      } else {
+                        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    style={{
+                      alignSelf: 'flex-start',
+                      background: '#DC2626',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '6px 10px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Download in Browser
+                  </button>
+                )}
               </div>
             )}
 
