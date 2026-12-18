@@ -20,8 +20,6 @@ import {
   Fingerprint,
   Trash2,
   ShieldCheck,
-  Sparkles,
-  Check,
 } from 'lucide-react';
 import { useAuth } from './contexts/AuthContext';
 import {
@@ -248,67 +246,45 @@ const Login = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'radial-gradient(circle at 20% 15%, #112a58 0%, #0a1428 48%, #060b16 100%)',
+        background: 'linear-gradient(165deg, #090D16 0%, #0D1422 52%, #080C14 100%)',
         position: 'relative',
         overflowY: 'auto',
         overflowX: 'hidden',
         padding: 'max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom))',
         boxSizing: 'border-box',
-        fontFamily: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+        fontFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
-      {/* Creative Living Ambient Orbs & Mesh */}
+      {/* Ultra-soft serene aurora atmosphere (zero glare, calm eye-soothing depth) */}
       <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
         <motion.div
-          animate={{ x: [0, 32, -16, 0], y: [0, -24, 18, 0], scale: [1, 1.08, 0.96, 1] }}
-          transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
+          animate={{ x: [-18, 22, -18], y: [-14, 16, -14], opacity: [0.22, 0.34, 0.22] }}
+          transition={{ duration: 15, repeat: Infinity, ease: 'easeInOut' }}
           style={{
             position: 'absolute',
-            width: 520,
-            height: 520,
+            width: 540,
+            height: 540,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(0, 102, 204, 0.28) 0%, transparent 70%)',
-            top: -140,
-            left: -120,
-            filter: 'blur(24px)',
+            background: 'radial-gradient(circle, rgba(96, 142, 212, 0.22) 0%, rgba(56, 86, 142, 0.06) 48%, transparent 72%)',
+            top: -160,
+            left: -130,
+            filter: 'blur(56px)',
           }}
         />
         <motion.div
-          animate={{ x: [0, -28, 22, 0], y: [0, 26, -18, 0], scale: [1, 0.94, 1.1, 1] }}
-          transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+          animate={{ x: [18, -22, 18], y: [14, -18, 14], opacity: [0.16, 0.26, 0.16] }}
+          transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
           style={{
             position: 'absolute',
-            width: 420,
-            height: 420,
+            width: 460,
+            height: 460,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, transparent 70%)',
-            bottom: -110,
-            right: -100,
-            filter: 'blur(26px)',
+            background: 'radial-gradient(circle, rgba(139, 152, 218, 0.18) 0%, transparent 70%)',
+            bottom: -140,
+            right: -120,
+            filter: 'blur(60px)',
           }}
         />
-        <motion.div
-          animate={{ opacity: [0.22, 0.45, 0.22], scale: [0.95, 1.12, 0.95] }}
-          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-          style={{
-            position: 'absolute',
-            width: 260,
-            height: 260,
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, transparent 70%)',
-            top: '38%',
-            right: '14%',
-            filter: 'blur(24px)',
-          }}
-        />
-        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.045 }}>
-          <defs>
-            <pattern id="evo-auth-grid" width="44" height="44" patternUnits="userSpaceOnUse">
-              <path d="M 44 0 L 0 0 0 44" fill="none" stroke="white" strokeWidth="0.6" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#evo-auth-grid)" />
-        </svg>
       </div>
 
       <style>{`
@@ -349,132 +325,174 @@ const Login = () => {
         }
       `}</style>
 
-      {/* Main Glass Vault Card with Shake-on-Error & Spring Entrance */}
+      {/* Refined Glass Vault Card with Gentle Damped Nudge on Error */}
       <motion.div
         key={`card-${errorShakeKey}`}
-        initial={errorShakeKey === 0 ? { opacity: 0, y: 26, scale: 0.96 } : { x: 0 }}
+        initial={errorShakeKey === 0 ? { opacity: 0, y: 18, scale: 0.97 } : { x: 0 }}
         animate={
           errorShakeKey > 0
-            ? { x: [0, -10, 10, -8, 8, -4, 4, 0], opacity: 1, y: 0, scale: 1 }
+            ? { x: [0, -6, 6, -4, 3, 0], opacity: 1, y: 0, scale: 1 }
             : { opacity: 1, y: 0, scale: 1 }
         }
         transition={
           errorShakeKey > 0
-            ? { duration: 0.42, ease: 'easeInOut' }
-            : { type: 'spring', stiffness: 320, damping: 28 }
+            ? { duration: 0.38, ease: [0.22, 1, 0.36, 1] }
+            : { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
         }
         style={{
           width: '100%',
-          maxWidth: '420px',
-          background: 'rgba(15, 23, 42, 0.58)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
+          maxWidth: '416px',
+          background: 'rgba(13, 19, 32, 0.68)',
+          border: '1px solid rgba(255, 255, 255, 0.09)',
           borderRadius: '28px',
-          padding: '32px 26px 26px',
-          backdropFilter: 'blur(26px)',
-          WebkitBackdropFilter: 'blur(26px)',
-          boxShadow: '0 32px 84px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+          padding: '34px 26px 26px',
+          backdropFilter: 'blur(28px)',
+          WebkitBackdropFilter: 'blur(28px)',
+          boxShadow: '0 32px 84px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12)',
           position: 'relative',
           zIndex: 2,
           overflow: 'hidden',
         }}
       >
-        {/* Authenticated Success Overlay Celebration */}
+        {/* Serene Enterprise Verification Checkmark Overlay (SVG Stroke-Draw) */}
         <AnimatePresence>
           {authSuccess && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               style={{
                 position: 'absolute',
                 inset: 0,
-                background: 'rgba(6, 15, 32, 0.94)',
-                backdropFilter: 'blur(12px)',
+                background: 'rgba(9, 13, 22, 0.94)',
+                backdropFilter: 'blur(18px)',
+                WebkitBackdropFilter: 'blur(18px)',
                 zIndex: 20,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 14,
+                gap: 18,
               }}
             >
+              <div style={{ position: 'relative', width: 78, height: 78, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <motion.div
+                  initial={{ scale: 0.75, opacity: 0 }}
+                  animate={{ scale: 1.38, opacity: 0 }}
+                  transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    borderRadius: '50%',
+                    border: '1.25px solid rgba(110, 231, 183, 0.45)',
+                  }}
+                />
+                <svg width="78" height="78" viewBox="0 0 78 78">
+                  <motion.circle
+                    cx="39"
+                    cy="39"
+                    r="34"
+                    fill="rgba(16, 185, 129, 0.08)"
+                    stroke="rgba(110, 231, 183, 0.85)"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    initial={{ pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+                    style={{ transformOrigin: '39px 39px', transform: 'rotate(-90deg)' }}
+                  />
+                  <motion.path
+                    d="M25.5 40.2L34.4 49L52.8 30.2"
+                    fill="none"
+                    stroke="#A7F3D0"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    initial={{ pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ delay: 0.2, duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                </svg>
+              </div>
               <motion.div
-                initial={{ scale: 0.4, rotate: -25 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-                style={{
-                  width: 74,
-                  height: 74,
-                  borderRadius: '50%',
-                  background: 'linear-gradient(135deg, #10B981, #059669)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 0 0 12px rgba(16, 185, 129, 0.16), 0 16px 36px rgba(16, 185, 129, 0.4)',
-                }}
-              >
-                <Check size={36} color="#FFFFFF" strokeWidth={3} />
-              </motion.div>
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
+                transition={{ delay: 0.24, duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
                 style={{ textAlign: 'center' }}
               >
-                <div style={{ fontSize: 19, fontWeight: 800, color: '#FFFFFF' }}>Access Granted</div>
-                <div style={{ fontSize: 13, color: '#94A3B8', marginTop: 3 }}>Entering Evorise Workspace...</div>
+                <div style={{ fontSize: 17.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.02em' }}>Identity verified</div>
+                <div style={{ fontSize: 12.5, color: 'rgba(148, 163, 184, 0.78)', marginTop: 4, fontWeight: 500 }}>Opening your workspace</div>
               </motion.div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Creative Orbital Brand Logo */}
+        {/* Poised Circular Brand Medallion with Precision SVG Arc */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '26px' }}>
-          <div style={{ width: 76, height: 76, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+          <div style={{ width: 88, height: 88, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+            <svg width="88" height="88" viewBox="0 0 88 88" style={{ position: 'absolute', inset: 0 }}>
+              <defs>
+                <linearGradient id="evo-login-arc" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+                  <stop offset="60%" stopColor="rgba(186,208,240,0.45)" />
+                  <stop offset="100%" stopColor="rgba(241,245,249,0.85)" />
+                </linearGradient>
+              </defs>
+              <circle cx="44" cy="44" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1.2" />
+              <motion.circle
+                cx="44"
+                cy="44"
+                r="40"
+                fill="none"
+                stroke="url(#evo-login-arc)"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeDasharray="68 184"
+                animate={{ rotate: 360 }}
+                transition={{ duration: 6.5, repeat: Infinity, ease: 'linear' }}
+                style={{ transformOrigin: '44px 44px' }}
+              />
+            </svg>
             <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.96 }}
               style={{
-                position: 'absolute',
-                inset: -8,
-                borderRadius: 26,
-                border: '1.5px dashed rgba(56, 189, 248, 0.36)',
-              }}
-            />
-            <motion.div
-              animate={{ scale: [0.94, 1.12, 0.94], opacity: [0.45, 0.12, 0.45] }}
-              transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-              style={{
-                position: 'absolute',
-                inset: -14,
-                borderRadius: 30,
-                border: '1.5px solid rgba(0, 102, 204, 0.5)',
-              }}
-            />
-            <motion.div
-              whileHover={{ scale: 1.06, rotate: 4 }}
-              whileTap={{ scale: 0.94 }}
-              style={{
-                width: 68,
-                height: 68,
-                borderRadius: 20,
-                background: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                padding: 10,
+                width: 64,
+                height: 64,
+                borderRadius: '50%',
+                background: 'linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.025))',
+                border: '1px solid rgba(255,255,255,0.12)',
+                padding: 13,
+                boxSizing: 'border-box',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.14)',
+                position: 'relative',
+                overflow: 'hidden',
               }}
             >
-              <img src="/ev_logo.png" alt="Evorise Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              <motion.div
+                animate={{ x: ['-150%', '220%'] }}
+                transition={{ duration: 4.2, repeat: Infinity, repeatDelay: 2.2, ease: [0.4, 0, 0.2, 1] }}
+                style={{
+                  position: 'absolute',
+                  inset: -8,
+                  width: '42%',
+                  background: 'linear-gradient(105deg, transparent 20%, rgba(255,255,255,0.16) 50%, transparent 80%)',
+                  transform: 'skewX(-18deg)',
+                  pointerEvents: 'none',
+                }}
+              />
+              <img src="/ev_logo.png" alt="Evorise Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', position: 'relative', zIndex: 1 }} />
             </motion.div>
           </div>
 
-          <h1 style={{ margin: 0, fontSize: '23px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.03em' }}>
-            EVORISE <span style={{ color: '#38BDF8' }}>Workspace</span>
+          <h1 style={{ margin: 0, fontSize: '21.5px', fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.025em' }}>
+            Evorise <span style={{ color: 'rgba(186, 208, 240, 0.78)', fontWeight: 500 }}>Workspace</span>
           </h1>
-          <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: 'rgba(226,232,240,0.58)', fontWeight: 500 }}>
+          <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: 'rgba(203, 213, 225, 0.56)', fontWeight: 500 }}>
             {mode === 'main'
               ? 'Secure team authentication'
               : mode === 'email'
@@ -576,23 +594,21 @@ const Login = () => {
                       overflow: 'hidden',
                     }}
                   >
-                    <span style={{ position: 'relative', display: 'inline-flex' }}>
-                      <Fingerprint size={22} />
+                    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                       {bioLoading && (
                         <motion.span
-                          animate={{ y: [-10, 10, -10] }}
-                          transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+                          animate={{ scale: [0.85, 1.85], opacity: [0.55, 0] }}
+                          transition={{ duration: 1.5, repeat: Infinity, ease: [0.22, 1, 0.36, 1] }}
                           style={{
                             position: 'absolute',
-                            left: -2,
-                            right: -2,
-                            top: '50%',
-                            height: 2,
-                            background: '#FFFFFF',
-                            boxShadow: '0 0 8px #FFFFFF',
+                            inset: -4,
+                            borderRadius: '50%',
+                            border: '1.25px solid rgba(255, 255, 255, 0.75)',
+                            pointerEvents: 'none',
                           }}
                         />
                       )}
+                      <Fingerprint size={21} strokeWidth={1.9} />
                     </span>
                     <span>{bioLoading ? 'Scanning Biometrics...' : 'Unlock with Fingerprint'}</span>
                   </motion.button>

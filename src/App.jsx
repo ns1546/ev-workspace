@@ -405,69 +405,98 @@ const App = () => {
 
   if (systemLocked) {
     return (
-      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'radial-gradient(circle at 30% 20%, #10244a 0%, #0a1226 55%, #060b18 100%)', padding: '20px' }}>
+      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'linear-gradient(165deg, #090D16 0%, #0D1422 52%, #080C14 100%)', padding: '20px', position: 'relative', overflow: 'hidden' }}>
         <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.94 }}
+          animate={{ x: [-16, 20, -16], y: [-10, 14, -10], opacity: [0.18, 0.28, 0.18] }}
+          transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
+          style={{ position: 'absolute', width: 420, height: 420, borderRadius: '50%', background: 'radial-gradient(circle, rgba(96, 142, 212, 0.2) 0%, transparent 72%)', filter: 'blur(54px)', pointerEvents: 'none' }}
+        />
+        <motion.div
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
           style={{
-            width: 'min(92vw, 400px)',
-            padding: '36px 28px',
-            borderRadius: '26px',
+            width: 'min(92vw, 396px)',
+            padding: '38px 28px 30px',
+            borderRadius: '28px',
             textAlign: 'center',
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
             alignItems: 'center',
-            background: 'rgba(15, 23, 42, 0.72)',
-            border: '1px solid rgba(255,255,255,0.12)',
-            backdropFilter: 'blur(24px)',
-            boxShadow: '0 28px 72px rgba(0,0,0,0.52)',
+            background: 'rgba(13, 19, 32, 0.68)',
+            border: '1px solid rgba(255,255,255,0.09)',
+            backdropFilter: 'blur(26px)',
+            WebkitBackdropFilter: 'blur(26px)',
+            boxShadow: '0 32px 84px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.12)',
+            position: 'relative',
+            zIndex: 2,
           }}
         >
-          <div style={{ position: 'relative', width: 88, height: 88, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <motion.div
-              animate={{ scale: isUnlocking ? [0.95, 1.38, 0.95] : [0.94, 1.2, 0.94], opacity: [0.55, 0.1, 0.55] }}
-              transition={{ duration: isUnlocking ? 1.1 : 2.4, repeat: Infinity, ease: 'easeInOut' }}
-              style={{ position: 'absolute', inset: -6, borderRadius: '50%', border: '2px solid rgba(56, 189, 248, 0.48)' }}
-            />
-            <motion.div
-              animate={isUnlocking ? { rotate: 360 } : { rotate: 0 }}
-              transition={isUnlocking ? { duration: 1.4, repeat: Infinity, ease: 'linear' } : {}}
-              style={{ width: 76, height: 76, borderRadius: '50%', background: 'rgba(0, 102, 204, 0.18)', border: '1px solid rgba(56, 189, 248, 0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38BDF8' }}
-            >
-              <Lock size={34} />
-            </motion.div>
+          <div style={{ position: 'relative', width: 100, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {isUnlocking && (
+              <motion.div
+                animate={{ scale: [0.85, 1.34], opacity: [0.32, 0] }}
+                transition={{ duration: 1.9, repeat: Infinity, ease: [0.22, 1, 0.36, 1] }}
+                style={{ position: 'absolute', inset: 4, borderRadius: '50%', border: '1px solid rgba(186, 208, 240, 0.45)' }}
+              />
+            )}
+            <svg width="100" height="100" viewBox="0 0 100 100" style={{ position: 'absolute', inset: 0 }}>
+              <defs>
+                <linearGradient id="evo-lock-arc" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="rgba(255,255,255,0)" />
+                  <stop offset="55%" stopColor="rgba(186,208,240,0.55)" />
+                  <stop offset="100%" stopColor="rgba(241,245,249,0.92)" />
+                </linearGradient>
+              </defs>
+              <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1.25" />
+              <motion.circle
+                cx="50"
+                cy="50"
+                r="44"
+                fill="none"
+                stroke="url(#evo-lock-arc)"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeDasharray={isUnlocking ? '82 195' : '46 230'}
+                animate={{ rotate: 360 }}
+                transition={{ duration: isUnlocking ? 1.8 : 7.5, repeat: Infinity, ease: 'linear' }}
+                style={{ transformOrigin: '50px 50px' }}
+              />
+            </svg>
+            <div style={{ width: 66, height: 66, borderRadius: '50%', background: 'linear-gradient(145deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02))', border: '1px solid rgba(255,255,255,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(226,232,240,0.92)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14)' }}>
+              <Lock size={26} strokeWidth={1.8} />
+            </div>
           </div>
-          <h2 style={{ margin: 0, fontSize: '23px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em' }}>Workspace Locked</h2>
+          <h2 style={{ margin: 0, fontSize: '21px', fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.02em' }}>Workspace Locked</h2>
           
           {permissionDenied ? (
-            <div style={{ background: 'rgba(239, 68, 68, 0.14)', padding: '14px', borderRadius: '14px', border: '1px solid rgba(248, 113, 113, 0.28)' }}>
-              <p style={{ margin: 0, color: '#FCA5A5', fontSize: '13.5px', lineHeight: '1.5', fontWeight: 700 }}>
+            <div style={{ background: 'rgba(239, 68, 68, 0.1)', padding: '14px', borderRadius: '14px', border: '1px solid rgba(248, 113, 113, 0.22)' }}>
+              <p style={{ margin: 0, color: '#FCA5A5', fontSize: '13px', lineHeight: '1.5', fontWeight: 600 }}>
                 Location Access Blocked
               </p>
-              <p style={{ margin: '6px 0 0 0', color: 'rgba(226,232,240,0.72)', fontSize: '12.5px', lineHeight: '1.55' }}>
-                Please enable Location access for Evorise Workspace in your device settings, then tap Unlock.
+              <p style={{ margin: '6px 0 0 0', color: 'rgba(203,213,225,0.68)', fontSize: '12.5px', lineHeight: '1.55' }}>
+                Enable Location access for Evorise Workspace in device settings, then tap Unlock.
               </p>
             </div>
           ) : (
-            <p style={{ margin: 0, color: 'rgba(226,232,240,0.68)', fontSize: '13.5px', lineHeight: '1.6' }}>
-              Evorise OS requires location verification to keep your team session secure.
+            <p style={{ margin: 0, color: 'rgba(203,213,225,0.6)', fontSize: '13px', lineHeight: '1.6', fontWeight: 500 }}>
+              {isUnlocking ? 'Verifying device location securely...' : 'Verify your location to resume your encrypted workspace session.'}
             </p>
           )}
 
           <motion.button
-             whileTap={{ scale: 0.96 }}
+             whileTap={{ scale: 0.97 }}
              onClick={unlockSystem}
              disabled={isUnlocking}
-             style={{ padding: '14px 24px', background: 'linear-gradient(135deg, #0066CC 0%, #0EA5E9 100%)', color: 'white', border: 'none', borderRadius: '14px', fontWeight: 800, fontSize: '14.5px', cursor: isUnlocking ? 'wait' : 'pointer', marginTop: '4px', width: '100%', boxShadow: '0 10px 26px rgba(0, 102, 204, 0.42)', opacity: isUnlocking ? 0.78 : 1 }}
+             style={{ padding: '13.5px 24px', background: 'linear-gradient(135deg, rgba(241,245,249,0.96), rgba(203,213,225,0.92))', color: '#0F172A', border: 'none', borderRadius: '13px', fontWeight: 700, fontSize: '14px', cursor: isUnlocking ? 'wait' : 'pointer', marginTop: '4px', width: '100%', boxShadow: '0 10px 28px rgba(0,0,0,0.3)', opacity: isUnlocking ? 0.72 : 1 }}
           >
              {isUnlocking ? "Verifying Location..." : permissionDenied ? "Enabled — Unlock Now" : "Verify & Unlock"}
           </motion.button>
 
           <button 
              onClick={logout}
-             style={{ background: 'transparent', border: 'none', color: '#FCA5A5', cursor: 'pointer', fontSize: '13.5px', marginTop: '2px', fontWeight: 700 }}
+             style={{ background: 'transparent', border: 'none', color: 'rgba(203,213,225,0.5)', cursor: 'pointer', fontSize: '13px', marginTop: '0', fontWeight: 600 }}
           >
              Sign Out
           </button>
