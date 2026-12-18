@@ -6,6 +6,7 @@ export const WORKSPACE_PAGES = [
   { key: 'dashboard',     label: 'Dashboard',        category: 'Core' },
   { key: 'myday',         label: 'My Day',           category: 'Core' },
   { key: 'evoboard',      label: 'EvoBoard Tasks',   category: 'Work' },
+  { key: 'delivery',      label: 'Delivery Hub',     category: 'Work' },
   { key: 'instant',       label: 'Instant Work',     category: 'Work' },
   { key: 'evonotes',      label: 'Evo Notes',        category: 'Work' },
   { key: 'linkhub',       label: 'Link Hub',         category: 'Work' },
@@ -30,7 +31,7 @@ export const WORKSPACE_PAGES = [
 ];
 
 export const STANDARD_EMPLOYEE_KEYS = new Set([
-  'dashboard', 'myday', 'evoboard', 'instant', 'evonotes', 'linkhub',
+  'dashboard', 'myday', 'evoboard', 'delivery', 'instant', 'evonotes', 'linkhub',
   'alarms', 'devicesync', 'calendar', 'meetings', 'whatsapp', 'mailbox',
   'notifications', 'noticeboard',
 ]);

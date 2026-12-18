@@ -10,6 +10,9 @@ import Pagination from './Pagination';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useConfirm } from '../contexts/ConfirmContext';
+import { formatCycle } from '../delivery/engine';
+import { inferTemplateId } from '../delivery/templates';
+import { generateMonthlyCycle } from '../delivery/deliveryActions';
 
 const defaultClientForm = { name: '', email: '', phone: '', website: '', details: '', durationMonths: 1, startDate: '', customFields: [] };
 const defaultPackageForm = { name: '', details: '', services: [{ name: '', quantity: 1, prioritySeq: 1 }], workflows: [{ taskName: '' }] };
@@ -280,22 +283,32 @@ const ClientManagement = () => {
       if (pkg.services) {
         pkg.services.forEach(svc => {
           const svcRef = doc(collection(db, `clients/${activeClient.id}/services`));
-          batch.set(svcRef, { name: svc.name, quantity: svc.quantity, prioritySeq: svc.prioritySeq });
-          // ENGINE MERGE: Generate sequence-wise tasks for this service
-          for(let i = 0; i < svc.quantity; i++) {
-            const taskRef = doc(collection(db, 'tasks'));
-            batch.set(taskRef, {
-              type: 'service_task',
-              clientId: activeClient.id,
-              clientName: activeClient.name,
-              serviceId: svcRef.id,
-              serviceName: svc.name,
-              sequence: i + 1,
-              status: 'To Do',
-              assigneeId: null,
-              priority: 'Medium',
-              createdAt: Date.now()
-            });
+          const cadence = svc.cadence || 'monthly';
+          batch.set(svcRef, {
+            name: svc.name,
+            quantity: svc.quantity,
+            prioritySeq: svc.prioritySeq,
+            cadence,
+            templateId: svc.templateId || inferTemplateId(svc.name),
+            isAddOn: false,
+          });
+          // One-time services keep flat task behavior; monthly services are scheduled by Delivery OS
+          if (cadence === 'one_time') {
+            for(let i = 0; i < svc.quantity; i++) {
+              const taskRef = doc(collection(db, 'tasks'));
+              batch.set(taskRef, {
+                type: 'service_task',
+                clientId: activeClient.id,
+                clientName: activeClient.name,
+                serviceId: svcRef.id,
+                serviceName: svc.name,
+                sequence: i + 1,
+                status: 'To Do',
+                assigneeId: null,
+                priority: 'Medium',
+                createdAt: Date.now()
+              });
+            }
           }
         });
       }
@@ -319,7 +332,8 @@ const ClientManagement = () => {
         });
       }
       await batch.commit();
-      
+      generateMonthlyCycle(formatCycle(new Date())).catch(() => {});
+
       logActivity({ action: 'APPLY_PACKAGE', module: 'clients', detail: `Applied package ${pkg.name} to client ${activeClient.name}` });
       sendNotification({
         title: 'Package Applied',
@@ -351,25 +365,35 @@ const ClientManagement = () => {
           const parsedQty = parseInt(svc.quantity, 10);
           const loopCount = isNaN(parsedQty) || parsedQty <= 0 ? 1 : parsedQty;
 
-          batch.set(docRef, { name: svc.name, quantity: svc.quantity, prioritySeq: idx + 1 });
-          // ENGINE MERGE: Generate tasks sequence-wise
-          for(let i = 0; i < loopCount; i++) {
-            const taskRef = doc(collection(db, 'tasks'));
-            batch.set(taskRef, {
-              type: 'service_task',
-              clientId: activeClient.id,
-              clientName: activeClient.name,
-              serviceId: docRef.id,
-              serviceName: svc.name,
-              sequence: i + 1,
-              status: 'To Do',
-              assigneeId: null,
-              priority: 'Medium',
-              createdAt: Date.now()
-            });
+          const cadence = svc.cadence || 'monthly';
+          batch.set(docRef, {
+            name: svc.name,
+            quantity: svc.quantity,
+            prioritySeq: idx + 1,
+            cadence,
+            templateId: svc.templateId || inferTemplateId(svc.name),
+            isAddOn: Boolean(svc.isAddOn ?? true),
+          });
+          if (cadence === 'one_time') {
+            for(let i = 0; i < loopCount; i++) {
+              const taskRef = doc(collection(db, 'tasks'));
+              batch.set(taskRef, {
+                type: 'service_task',
+                clientId: activeClient.id,
+                clientName: activeClient.name,
+                serviceId: docRef.id,
+                serviceName: svc.name,
+                sequence: i + 1,
+                status: 'To Do',
+                assigneeId: null,
+                priority: 'Medium',
+                createdAt: Date.now()
+              });
+            }
           }
         });
         await batch.commit();
+        generateMonthlyCycle(formatCycle(new Date())).catch(() => {});
       }
       setIsServiceModalOpen(false);
     } catch (err) {}

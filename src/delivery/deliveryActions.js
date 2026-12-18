@@ -1,0 +1,380 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import {
+  advanceStageState,
+  backScheduleStages,
+  buildCycleDeliverables,
+  computeRisk,
+  makeStageTaskId,
+  toDateStr,
+} from './engine';
+import { DEFAULT_OFF_CONFIG, getTemplateById, inferTemplateId, normalizeWorkUrl } from './templates';
+
+/**
+ * Load Admin-configured off-days (weekly off-days + custom full/partial dates).
+ */
+export async function loadDeliveryConfig() {
+  try {
+    const snap = await getDoc(doc(db, 'system', 'deliveryConfig'));
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        weeklyOffDays: Array.isArray(data.weeklyOffDays) ? data.weeklyOffDays : [],
+        customOffDates: Array.isArray(data.customOffDates) ? data.customOffDates : [],
+      };
+    }
+  } catch (err) {
+    console.warn('[Delivery] loadDeliveryConfig failed:', err?.message);
+  }
+  return { ...DEFAULT_OFF_CONFIG };
+}
+
+export async function saveDeliveryConfig(offConfig, updatedBy = 'Admin') {
+  await setDoc(
+    doc(db, 'system', 'deliveryConfig'),
+    {
+      weeklyOffDays: Array.isArray(offConfig.weeklyOffDays) ? offConfig.weeklyOffDays : [],
+      customOffDates: Array.isArray(offConfig.customOffDates) ? offConfig.customOffDates : [],
+      updatedAt: Date.now(),
+      updatedBy,
+    },
+    { merge: true }
+  );
+}
+
+/**
+ * Sync the currently active stage of a deliverable to the global `tasks` collection
+ * so it automatically shows up in My Day, EvoBoard, Calendar, and Work Alarms.
+ */
+export async function syncActiveStageTask(deliverable) {
+  if (!deliverable?.id || !Array.isArray(deliverable.stages)) return;
+
+  const activeStage = deliverable.stages.find(
+    (s) => s.key === deliverable.currentStage && (s.status === 'active' || s.status === 'pending_verify')
+  );
+
+  // Mark any previously created stage tasks for done/skipped stages as Done
+  for (const st of deliverable.stages) {
+    if (st.status === 'done' || st.status === 'skipped') {
+      const tid = makeStageTaskId(deliverable.id, st.key);
+      try {
+        await updateDoc(doc(db, 'tasks', tid), {
+          status: 'Done',
+          completedAt: st.doneAt || Date.now(),
+          workLink: st.workLink || '',
+        });
+      } catch {
+        // Task may not exist yet — safe to ignore
+      }
+    }
+  }
+
+  if (!activeStage || deliverable.status === 'published' || deliverable.status === 'skipped') return;
+
+  const taskId = makeStageTaskId(deliverable.id, activeStage.key);
+  const taskName = `[${deliverable.clientName}] ${deliverable.title} — ${activeStage.label}`;
+  await setDoc(
+    doc(db, 'tasks', taskId),
+    {
+      type: 'delivery_stage',
+      deliverableId: deliverable.id,
+      stageKey: activeStage.key,
+      stageLabel: activeStage.label,
+      cycle: deliverable.cycle,
+      clientId: deliverable.clientId,
+      clientName: deliverable.clientName,
+      serviceName: deliverable.serviceName,
+      taskName,
+      customName: taskName,
+      assigneeId: activeStage.ownerId || null,
+      dueDate: activeStage.dueDate || deliverable.publishDate || null,
+      priority: deliverable.risk === 'late' ? 'High' : 'Medium',
+      status: activeStage.status === 'pending_verify' ? 'In Progress' : 'To Do',
+      workLink: activeStage.workLink || '',
+      needsVerify: Boolean(activeStage.needsVerify),
+      updatedAt: Date.now(),
+      createdAt: deliverable.createdAt || Date.now(),
+    },
+    { merge: true }
+  );
+}
+
+/**
+ * Generate monthly deliverables for ALL active clients for `cycle` (idempotent — never duplicates).
+ * Returns count of newly created deliverables.
+ */
+export async function generateMonthlyCycle(cycle, { offConfig, existingIdsSet } = {}) {
+  const cfg = offConfig || (await loadDeliveryConfig());
+  const clientsSnap = await getDocs(collection(db, 'clients'));
+  const existingIds = existingIdsSet || new Set();
+
+  if (!existingIdsSet) {
+    const existSnap = await getDocs(query(collection(db, 'deliverables'), where('cycle', '==', cycle)));
+    existSnap.forEach((d) => existingIds.add(d.id));
+  }
+
+  let createdCount = 0;
+  const toSyncTasks = [];
+
+  for (const clientDoc of clientsSnap.docs) {
+    const client = { id: clientDoc.id, ...clientDoc.data() };
+    if (client.status === 'Closed' || client.status === 'Paused') continue;
+
+    const servicesSnap = await getDocs(collection(db, `clients/${client.id}/services`));
+    if (servicesSnap.empty) continue;
+
+    let batch = writeBatch(db);
+    let batchOps = 0;
+
+    for (const svcDoc of servicesSnap.docs) {
+      const service = { id: svcDoc.id, ...svcDoc.data() };
+      const cadence = service.cadence || 'monthly';
+      // One-time services only generate in their startMonth (or current cycle if never generated)
+      if (cadence === 'one_time' && service.generatedCycle && service.generatedCycle !== cycle) {
+        continue;
+      }
+
+      const items = buildCycleDeliverables({
+        client,
+        service,
+        cycle,
+        offConfig: cfg,
+      });
+
+      let anyNewForService = false;
+      for (const item of items) {
+        if (existingIds.has(item.id)) continue;
+        anyNewForService = true;
+        existingIds.add(item.id);
+        const now = Date.now();
+        const fullDoc = {
+          ...item,
+          risk: computeRisk(item, new Date()),
+          createdAt: now,
+          updatedAt: now,
+          alertedAt: {},
+        };
+        batch.set(doc(db, 'deliverables', item.id), fullDoc);
+        toSyncTasks.push(fullDoc);
+        batchOps++;
+        createdCount++;
+
+        if (batchOps >= 400) {
+          await batch.commit();
+          batch = writeBatch(db);
+          batchOps = 0;
+        }
+      }
+
+      if (cadence === 'one_time' && anyNewForService) {
+        batch.update(doc(db, `clients/${client.id}/services`, service.id), { generatedCycle: cycle });
+        batchOps++;
+      }
+    }
+
+    if (batchOps > 0) {
+      await batch.commit();
+    }
+  }
+
+  // Sync first active stage task for newly created deliverables
+  for (const deliv of toSyncTasks) {
+    await syncActiveStageTask(deliv);
+  }
+
+  return createdCount;
+}
+
+/**
+ * Create a single ad-hoc / add-on deliverable for a client in `cycle`.
+ */
+export async function createAddOnDeliverable({
+  client,
+  title,
+  serviceName,
+  templateId,
+  cycle,
+  publishDate,
+  isAddOn = true,
+  stageOwners = {},
+  offConfig,
+  createdBy = null,
+}) {
+  const cfg = offConfig || (await loadDeliveryConfig());
+  const tpl = getTemplateById(templateId || inferTemplateId(serviceName || title));
+  const pubDate = publishDate || toDateStr(new Date());
+  const stages = backScheduleStages(pubDate, tpl.stages, cfg, stageOwners);
+  const now = Date.now();
+  const id = `addon_${client.id.slice(0, 12)}_${cycle}_${now}`;
+
+  const docData = {
+    id,
+    clientId: client.id,
+    clientName: client.name || 'Client',
+    serviceId: 'addon',
+    serviceName: serviceName || title || 'Extra Service',
+    templateId: tpl.id,
+    cycle,
+    seq: 1,
+    title: title || serviceName || 'Extra Deliverable',
+    isAddOn: Boolean(isAddOn),
+    cadence: 'one_time',
+    publishDate: pubDate,
+    status: 'planned',
+    currentStage: stages[0]?.key || null,
+    stages,
+    risk: 'on_track',
+    delayLog: [],
+    publishedLink: '',
+    skipReason: '',
+    createdBy,
+    createdAt: now,
+    updatedAt: now,
+    alertedAt: {},
+  };
+  docData.risk = computeRisk(docData, new Date());
+
+  await setDoc(doc(db, 'deliverables', id), docData);
+  await syncActiveStageTask(docData);
+  return docData;
+}
+
+/**
+ * Update a stage: complete ('done'), skip ('skip'), submit for verification ('submit_for_verify'),
+ * approve ('verify_approve'), or request changes ('request_changes').
+ */
+export async function performStageAction({
+  deliverable,
+  stageKey,
+  action,
+  workLink = '',
+  notes = '',
+  reason = '',
+  feedback = '',
+  byUid = null,
+  byName = 'Team',
+  sendNotification,
+}) {
+  const cleanLink = normalizeWorkUrl(workLink);
+  const updated = advanceStageState(deliverable, stageKey, action, {
+    workLink: cleanLink || undefined,
+    notes,
+    reason,
+    feedback,
+    byUid,
+    now: Date.now(),
+  });
+  updated.risk = computeRisk(updated, new Date());
+
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages: updated.stages,
+    currentStage: updated.currentStage,
+    status: updated.status,
+    risk: updated.risk,
+    publishedLink: updated.publishedLink || '',
+    publishedAt: updated.publishedAt || null,
+    updatedAt: updated.updatedAt,
+  });
+
+  await syncActiveStageTask(updated);
+
+  if (sendNotification) {
+    const doneStage = (deliverable.stages || []).find((s) => s.key === stageKey);
+    const nextStage = (updated.stages || []).find((s) => s.key === updated.currentStage);
+
+    if (action === 'submit_for_verify') {
+      sendNotification({
+        title: `Verify: ${deliverable.clientName}`,
+        body: `${byName} submitted "${doneStage?.label}" for ${deliverable.title}. Tap to review.`,
+        module: 'delivery',
+        targetUid: 'admin',
+        type: 'info',
+      });
+    } else if (action === 'request_changes' && doneStage?.ownerId) {
+      sendNotification({
+        title: `Changes Requested: ${deliverable.clientName}`,
+        body: `${deliverable.title} (${doneStage.label}): ${feedback || 'Please revise and re-submit.'}`,
+        module: 'delivery',
+        targetUid: doneStage.ownerId,
+        type: 'warning',
+      });
+    } else if (updated.status === 'published') {
+      sendNotification({
+        title: `Delivered: ${deliverable.clientName}`,
+        body: `${deliverable.title} is now published!`,
+        module: 'delivery',
+        targetUid: 'admin',
+        type: 'success',
+      });
+    } else if (nextStage?.ownerId && nextStage.ownerId !== byUid) {
+      sendNotification({
+        title: `Your Turn: ${deliverable.clientName}`,
+        body: `${doneStage?.label} finished for ${deliverable.title}. "${nextStage.label}" is due ${nextStage.dueDate}.`,
+        module: 'delivery',
+        targetUid: nextStage.ownerId,
+        type: 'info',
+      });
+    }
+  }
+
+  return updated;
+}
+
+/**
+ * Reassign a stage's owner (and sync the linked task).
+ */
+export async function reassignDeliverableStage(deliverable, stageKey, newOwnerId, sendNotification) {
+  const stages = (deliverable.stages || []).map((st) =>
+    st.key === stageKey ? { ...st, ownerId: newOwnerId || null } : st
+  );
+  const updated = { ...deliverable, stages, updatedAt: Date.now() };
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages,
+    updatedAt: updated.updatedAt,
+  });
+  await syncActiveStageTask(updated);
+
+  const stageObj = stages.find((s) => s.key === stageKey);
+  if (sendNotification && newOwnerId && stageObj) {
+    sendNotification({
+      title: `Assigned: ${deliverable.clientName}`,
+      body: `You are now assigned "${stageObj.label}" for ${deliverable.title} (due ${stageObj.dueDate}).`,
+      module: 'delivery',
+      targetUid: newOwnerId,
+      type: 'info',
+    });
+  }
+  return updated;
+}
+
+/**
+ * Skip an entire deliverable for this month with a logged reason.
+ */
+export async function skipDeliverable(deliverable, reason = 'Skipped by Admin') {
+  const now = Date.now();
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    status: 'skipped',
+    risk: 'done',
+    skipReason: reason,
+    updatedAt: now,
+  });
+  // Close any active stage task
+  if (deliverable.currentStage) {
+    const tid = makeStageTaskId(deliverable.id, deliverable.currentStage);
+    try {
+      await updateDoc(doc(db, 'tasks', tid), { status: 'Done', completedAt: now });
+    } catch {
+      // ignore if not created
+    }
+  }
+}

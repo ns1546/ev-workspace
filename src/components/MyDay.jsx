@@ -4,7 +4,8 @@ import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
-import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, X, Search, AlarmClock } from 'lucide-react';
+import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, X, Search, AlarmClock, ExternalLink, Link2 } from 'lucide-react';
+import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
 import Linkify from './Linkify';
 import MobileExpandableText from './MobileExpandableText';
@@ -26,6 +27,7 @@ const MyDay = () => {
   const [sortBy, setSortBy] = useState('priority');
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [responseNotes, setResponseNotes] = useState('');
+  const [responseWorkLink, setResponseWorkLink] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   // Mobile-specific state
@@ -277,6 +279,7 @@ const MyDay = () => {
   useEffect(() => {
     if (activeTask?.submissionNotes) setResponseNotes(activeTask.submissionNotes);
     else setResponseNotes('');
+    setResponseWorkLink(activeTask?.workLink || '');
   }, [activeTask?.id]);
 
   const handleSkip = () => {
@@ -305,7 +308,10 @@ const MyDay = () => {
       status: 'Done', completedAt: Date.now(),
       submissionNotes: (targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id)
         ? responseNotes
-        : (targetTask.submissionNotes || '')
+        : (targetTask.submissionNotes || ''),
+      workLink: (targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id)
+        ? normalizeWorkUrl(responseWorkLink)
+        : (targetTask.workLink || ''),
     });
     logActivity({ action: 'COMPLETE_DASHBOARD_TASK', module: 'myday', detail: `Completed: ${getTaskDisplayTitle(targetTask)}` });
     if (targetTask.id === activeTask?.id) handleSkip();
@@ -335,6 +341,7 @@ const MyDay = () => {
     const openDetail = (task) => {
       setMobileDetailTask(task);
       setResponseNotes(task.submissionNotes || '');
+      setResponseWorkLink(task.workLink || '');
       setMobileDetailOpen(true);
     };
 
@@ -730,9 +737,41 @@ const MyDay = () => {
                   </div>
                 </div>
 
-                {/* Response notes */}
+                {/* Response notes + Google Drive / Work Link */}
                 {mobileDetailTask.status !== 'Done' && (
                   <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' }}>
+                      <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Drive / Work Link</p>
+                      <button
+                        type="button"
+                        onClick={() => openWorkLink('https://drive.google.com')}
+                        style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={12} /> Open Drive
+                      </button>
+                    </div>
+                    <div className="mob-form-group" style={{ marginBottom: 8 }}>
+                      <input
+                        type="url"
+                        className="mob-form-input"
+                        value={responseWorkLink}
+                        onChange={e => setResponseWorkLink(e.target.value)}
+                        placeholder="Paste Google Drive or deliverable link..."
+                        style={{ width: '100%', padding: '12px 14px', border: 'none', outline: 'none', fontSize: 14.5, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    {responseWorkLink.trim() && (
+                      <div style={{ padding: '0 16px 8px' }}>
+                        <button
+                          type="button"
+                          onClick={() => openWorkLink(responseWorkLink)}
+                          style={{ width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={14} /> Open Link Directly</span>
+                          <ExternalLink size={14} />
+                        </button>
+                      </div>
+                    )}
                     <p className="mob-sec-hdr">Your Response</p>
                     <div className="mob-form-group" style={{ marginBottom:0 }}>
                       <textarea className="mob-form-textarea"
@@ -741,6 +780,20 @@ const MyDay = () => {
                         placeholder="Type your notes, completion summary..." />
                     </div>
                   </>
+                )}
+
+                {/* Submitted Drive / Work Link (direct click, no copy needed) */}
+                {mobileDetailTask.workLink && (
+                  <div style={{ padding: '12px 16px 0' }}>
+                    <button
+                      type="button"
+                      onClick={() => openWorkLink(mobileDetailTask.workLink)}
+                      style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={15} /> Open Submitted Drive / Work Link</span>
+                      <ExternalLink size={15} />
+                    </button>
+                  </div>
                 )}
 
                 {/* Submitted notes (read-only) */}

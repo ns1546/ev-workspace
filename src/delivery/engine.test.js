@@ -1,0 +1,160 @@
+import { describe, it, expect } from 'vitest';
+import {
+  formatCycle,
+  getNextCycle,
+  isFullOffDay,
+  getWorkingDaysInCycle,
+  schedulePublishDates,
+  backScheduleStages,
+  makeDeliverableId,
+  buildCycleDeliverables,
+  advanceStageState,
+  computeRisk,
+  computePace,
+  replanAfterDelay,
+} from './engine';
+import { DEFAULT_PIPELINE_TEMPLATES, inferTemplateId, normalizeWorkUrl } from './templates';
+
+describe('Delivery Engine', () => {
+  it('formats and advances month cycles cleanly across year boundaries', () => {
+    expect(formatCycle(new Date(2026, 11, 18))).toBe('2026-12');
+    expect(getNextCycle('2026-12')).toBe('2027-01');
+    expect(getNextCycle('2026-01')).toBe('2026-02');
+  });
+
+  it('respects Admin weekly off-days and custom full vs partial off-dates', () => {
+    const offConfig = {
+      weeklyOffDays: [5], // Friday off
+      customOffDates: [
+        { date: '2026-12-16', type: 'full', note: 'Victory Day' },
+        { date: '2026-12-17', type: 'partial', hoursOff: 3, note: 'Half day' },
+        { date: '2026-12-18', type: 'working', note: 'Special Friday open' },
+      ],
+    };
+    // 2026-12-11 is Friday
+    expect(isFullOffDay('2026-12-11', offConfig)).toBe(true);
+    // Custom full off-day
+    expect(isFullOffDay('2026-12-16', offConfig)).toBe(true);
+    // Partial hours off is still a schedulable working day
+    expect(isFullOffDay('2026-12-17', offConfig)).toBe(false);
+    // Explicit working override on a Friday
+    expect(isFullOffDay('2026-12-18', offConfig)).toBe(false);
+  });
+
+  it('spreads publish dates across working days without landing on full off-days', () => {
+    const offConfig = { weeklyOffDays: [5], customOffDates: [] };
+    const dates = schedulePublishDates('2026-12', 4, offConfig);
+    expect(dates).toHaveLength(4);
+    for (const d of dates) {
+      expect(d.startsWith('2026-12-')).toBe(true);
+      expect(isFullOffDay(d, offConfig)).toBe(false);
+    }
+    // Non-decreasing order
+    for (let i = 1; i < dates.length; i++) {
+      expect(dates[i] >= dates[i - 1]).toBe(true);
+    }
+  });
+
+  it('back-schedules video stages in chronological order ending on publishDate', () => {
+    const video = DEFAULT_PIPELINE_TEMPLATES.find((t) => t.id === 'video');
+    const offConfig = { weeklyOffDays: [5], customOffDates: [] };
+    const stages = backScheduleStages('2026-12-20', video.stages, offConfig, { shoot: 'cam-1', edit: 'ed-1' });
+    expect(stages).toHaveLength(5);
+    expect(stages[0].status).toBe('active');
+    expect(stages[1].status).toBe('pending');
+    expect(stages[1].ownerId).toBe('cam-1');
+    expect(stages[2].ownerId).toBe('ed-1');
+    expect(stages[4].dueDate).toBe('2026-12-20');
+    for (let i = 1; i < stages.length; i++) {
+      expect(stages[i].dueDate >= stages[i - 1].dueDate).toBe(true);
+    }
+  });
+
+  it('generates deterministic IDs so repeated runs never create duplicates', () => {
+    const id1 = makeDeliverableId('clientA', 'svc1', '2026-12', 2);
+    const id2 = makeDeliverableId('clientA', 'svc1', '2026-12', 2);
+    expect(id1).toBe(id2);
+
+    const list = buildCycleDeliverables({
+      client: { id: 'clientA', name: 'Selfie Salon' },
+      service: { id: 'svc1', name: 'Reels Video', quantity: 2, cadence: 'monthly', isAddOn: true },
+      cycle: '2026-12',
+    });
+    expect(list).toHaveLength(2);
+    expect(list[0].templateId).toBe('video');
+    expect(list[0].isAddOn).toBe(true);
+    expect(list[0].id).toBe(makeDeliverableId('clientA', 'svc1', '2026-12', 1));
+  });
+
+  it('supports done, skip, submit_for_verify, request_changes, and verify_approve with workLink', () => {
+    const [deliv] = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Salon' },
+      service: { id: 's1', name: 'Graphic Post', quantity: 1 },
+      cycle: '2026-12',
+    });
+    // Skip brief -> design becomes active
+    const d1 = advanceStageState(deliv, 'brief', 'skip', { reason: 'Client sent brief' });
+    expect(d1.stages[0].status).toBe('skipped');
+    expect(d1.currentStage).toBe('design');
+    expect(d1.stages[1].status).toBe('active');
+
+    // Submit design for verify with Drive link
+    const d2 = advanceStageState(d1, 'design', 'submit_for_verify', { workLink: 'https://drive.google.com/file/d/123' });
+    expect(d2.stages[1].status).toBe('pending_verify');
+    expect(d2.stages[1].workLink).toBe('https://drive.google.com/file/d/123');
+
+    // Request changes sends it back to active
+    const d3 = advanceStageState(d2, 'design', 'request_changes', { feedback: 'Fix font' });
+    expect(d3.stages[1].status).toBe('active');
+
+    // Approve advances to review
+    const d4 = advanceStageState(d3, 'design', 'verify_approve', { byUid: 'admin1' });
+    expect(d4.stages[1].status).toBe('done');
+    expect(d4.currentStage).toBe('review');
+
+    // Skip review, complete publish -> published with carried link
+    const d5 = advanceStageState(d4, 'review', 'skip');
+    const d6 = advanceStageState(d5, 'publish', 'done', { workLink: 'https://fb.com/post/99' });
+    expect(d6.status).toBe('published');
+    expect(d6.currentStage).toBe(null);
+    expect(d6.publishedLink).toBe('https://fb.com/post/99');
+  });
+
+  it('computes risk and monthly pace accurately', () => {
+    const list = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Salon' },
+      service: { id: 's1', name: 'Graphics', quantity: 4 },
+      cycle: '2026-12',
+    });
+    // Simulate Dec 25 with 0 published -> critical & late
+    const lateDate = new Date(2026, 11, 25, 12, 0, 0);
+    expect(computeRisk(list[0], lateDate)).toBe('late');
+    const pace = computePace(list, '2026-12', lateDate);
+    expect(pace.committed).toBe(4);
+    expect(pace.published).toBe(0);
+    expect(pace.status).toBe('critical');
+  });
+
+  it('replans downstream stages after a delay and detects month spillover', () => {
+    const [deliv] = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Salon' },
+      service: { id: 's1', name: 'Video', quantity: 1 },
+      cycle: '2026-12',
+    });
+    const res = replanAfterDelay(deliv, 'shoot', 12);
+    expect(res.newPublishDate > deliv.publishDate).toBe(true);
+    expect(res.pushesPastMonth).toBe(true);
+  });
+
+  it('infers pipeline templates and normalizes work links', () => {
+    expect(inferTemplateId('Instagram Reels Shoot')).toBe('video');
+    expect(inferTemplateId('Facebook Poster Design')).toBe('graphic');
+    expect(inferTemplateId('Meta Ads Boost')).toBe('ads');
+    expect(normalizeWorkUrl('drive.google.com/file/d/abc')).toBe('https://drive.google.com/file/d/abc');
+  });
+
+  it('returns non-empty working days even when all weekdays are marked off', () => {
+    const days = getWorkingDaysInCycle('2026-12', { weeklyOffDays: [0, 1, 2, 3, 4, 5, 6], customOffDates: [] });
+    expect(days.length).toBe(31);
+  });
+});
