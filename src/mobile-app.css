@@ -2198,9 +2198,9 @@
   }
 
   /* Ensure all buttons on mobile have minimum 44px touch targets */
+  /* Touch hygiene — do NOT force min-height: 44px on every button (distorts circular checks, pills & compact badges!) */
   button,
   [role="button"] {
-    min-height: 44px;
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
@@ -2297,36 +2297,52 @@
     margin: 0;
   }
 
-  /* ── HORIZONTAL STAT STRIP -> CHANGED TO 2-COLUMN GRID ──────── */
+  /* ── COMPACT EXECUTIVE 2x2 KPI GRID (Sleek horizontal tiles — zero bloated voids!) ── */
   .mob-stat-strip {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    padding: 0 16px 16px;
+    gap: 9px;
+    padding: 0 14px 12px;
   }
 
   .mob-stat-card {
-    background: #FFF; border-radius: 18px;
-    padding: 16px 18px;
-    display: flex; flex-direction: column; gap: 10px;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    background: var(--evo-surface, #FFFFFF);
+    border-radius: 15px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 11px;
+    box-shadow: var(--evo-shadow-xs, 0 1px 3px rgba(15,23,42,0.05));
+    border: 1px solid var(--evo-border, rgba(15,23,42,0.06));
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 0.15s, opacity 0.15s;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
-  .mob-stat-card:active { transform: scale(0.95); opacity: 0.85; }
+  .mob-stat-card:active { transform: scale(0.97); opacity: 0.9; }
   .mob-stat-card__icon {
-    width: 36px; height: 36px; border-radius: 10px;
-    display: flex; align-items: center; justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
   }
   .mob-stat-card__label {
-    font-size: 13px; font-weight: 600; color: #8E8E93;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--evo-text-subtle, #64748B);
     white-space: nowrap;
+    line-height: 1.2;
   }
   .mob-stat-card__value {
-    font-size: 32px; font-weight: 800; color: #000;
-    letter-spacing: -0.04em; line-height: 1;
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--evo-text, #0F172A);
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
   }
 
   /* ── QUICK ACTION GRID ──────────────────────────────────────── */
@@ -2878,14 +2894,14 @@
     padding: 14px 14px 96px 14px !important;
   }
   .mob-page {
-    padding-bottom: 104px !important;
+    padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  /* ── V3 ELEVATED CARDS & FAST WORKSPACE GRIDS ──────────────── */
+  /* ── V4 ELEVATED CARDS & SLEEK BUTTON PROPORTIONS ─────────── */
   .mob-stat-card {
-    border-radius: 18px !important;
-    border: 0.5px solid rgba(15, 23, 42, 0.06) !important;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+    border-radius: 15px !important;
+    border: 1px solid var(--evo-border, rgba(15, 23, 42, 0.06)) !important;
+    box-shadow: var(--evo-shadow-xs, 0 1px 3px rgba(15, 23, 42, 0.05)) !important;
     transition: transform 0.14s ease, box-shadow 0.14s ease;
   }
   .mob-stat-card:active {

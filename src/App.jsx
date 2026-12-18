@@ -701,7 +701,7 @@ const App = () => {
                 </button>
               </div>
             ) : (
-              <MotionPage pageKey={activeMenu}>
+              <MotionPage pageKey={activeMenu} fullHeight={isFullHeight || ['evoboard', 'clients', 'calendar'].includes(activeMenu)}>
                 {activeMenu === 'dashboard' && <Dashboard />}
                 {activeMenu === 'linkhub' && <LinkHub />}
                 {activeMenu === 'myday' && <MyDay />}

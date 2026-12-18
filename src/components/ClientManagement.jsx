@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, query, onSnapshot, doc, updateDoc, deleteDoc, addDoc, writeBatch, getDocs, where } from 'firebase/firestore';
-import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info, Zap, Settings } from 'lucide-react';
+import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info, Zap, Settings, Search } from 'lucide-react';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { safeDelete } from '../utils/trashService';
@@ -29,8 +29,10 @@ const defaultClientForm = { name: '', email: '', phone: '', website: '', details
 const defaultPackageForm = { name: '', details: '', services: [{ name: '', quantity: 1, prioritySeq: 1 }], workflows: [{ taskName: '' }] };
 
 const ClientManagement = () => {
+  const { confirm } = useConfirm();
   const isMobile = useIsMobile();
   const [mainTab, setMainTab] = useState('clients');
+  const [clientSearch, setClientSearch] = useState('');
   const { workflows: adminWorkflows, agencyServices } = useAgencyServiceWorkflows(true);
   
   // Data States
@@ -176,9 +178,14 @@ const ClientManagement = () => {
 
   const paginatedClients = React.useMemo(() => {
     const source = mainTab === 'closed' ? closedClientsList : activeClientsList;
+    const q = clientSearch.trim().toLowerCase();
+    const filtered = q
+      ? source.filter(c => `${c.name || ''} ${c.phone || ''} ${c.email || ''}`.toLowerCase().includes(q))
+      : source;
+    if (isMobile) return filtered; // Never hide clients #51+ on mobile!
     const start = (currentPage - 1) * itemsPerPage;
-    return source.slice(start, start + itemsPerPage);
-  }, [activeClientsList, closedClientsList, mainTab, currentPage, itemsPerPage]);
+    return filtered.slice(start, start + itemsPerPage);
+  }, [activeClientsList, closedClientsList, mainTab, clientSearch, isMobile, currentPage, itemsPerPage]);
 
   const paginatedPackages = React.useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -1594,6 +1601,24 @@ const ClientManagement = () => {
         {/* Client list (Active or Closed) */}
         {(mainTab === 'clients' || mainTab === 'closed') && (
           <div style={{ flex:1, overflowY:'auto', paddingBottom:120 }}>
+            <div style={{ padding: '0 14px 8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--evo-surface, #FFFFFF)', borderRadius: 12, padding: '0 12px', height: 38, border: '1px solid var(--evo-border, rgba(15,23,42,0.08))' }}>
+                <Search size={15} color="#94A3B8" />
+                <input
+                  type="text"
+                  value={clientSearch}
+                  onChange={(e) => setClientSearch(e.target.value)}
+                  placeholder="Search clients by name, phone, email..."
+                  className="mob-search__input"
+                  style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 13.5 }}
+                />
+                {clientSearch && (
+                  <button type="button" onClick={() => setClientSearch('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
             {paginatedClients.length === 0 ? (
               <div className="mob-empty">
                 <div className="mob-empty__icon"><Users size={36} color="#8E8E93" /></div>

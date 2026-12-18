@@ -29,8 +29,8 @@ const MobileWorkspaceIntelligence = ({
       const topTitle = top.customName || top.taskName || top.title || top.serviceName || 'Overdue Task';
       return {
         tone: 'urgent',
-        badge: 'Smart Priority Alert',
-        headline: `${overdue.length} overdue ${overdue.length === 1 ? 'task needs' : 'tasks need'} immediate attention`,
+        badge: 'Priority Alert',
+        headline: `${overdue.length} overdue ${overdue.length === 1 ? 'task' : 'tasks'}`,
         subtext: `Start with "${topTitle}" — due ${top.dueDate}. Clearing overdue items first protects client SLAs.`,
         ctaLabel: 'Focus Now',
         ctaTarget: 'myday',
@@ -48,8 +48,8 @@ const MobileWorkspaceIntelligence = ({
       const topTitle = top.customName || top.taskName || top.title || top.serviceName || 'Priority Task';
       return {
         tone: 'focus',
-        badge: 'AI Focus Recommendation',
-        headline: `${highPriority.length} high-priority ${highPriority.length === 1 ? 'item' : 'items'} ready for deep work`,
+        badge: 'Focus Recommendation',
+        headline: `${highPriority.length} urgent ${highPriority.length === 1 ? 'task' : 'tasks'} ready`,
         subtext: `Recommended next: "${topTitle}". Knock this out while your momentum is high.`,
         ctaLabel: 'Open My Day',
         ctaTarget: 'myday',
@@ -83,8 +83,8 @@ const MobileWorkspaceIntelligence = ({
 
     return {
       tone: 'clear',
-      badge: 'All Clear · Peak Efficiency',
-      headline: `Inbox zero on tasks — ${done.length} completed`,
+      badge: 'All Clear',
+      headline: `All clear · ${done.length} completed`,
       subtext: `Everything is caught up. Create a quick task or ask Nova AI to plan tomorrow's priorities.`,
       ctaLabel: 'Ask Nova AI',
       ctaTarget: 'nova',
@@ -181,8 +181,11 @@ const MobileWorkspaceIntelligence = ({
     <div
       className="evo-intel-card"
       style={{
+        background: 'var(--evo-surface, #FFFFFF)',
         borderColor: toneStyles.border,
-        padding: expanded ? '14px 15px' : '10px 12px',
+        padding: expanded ? '13px 14px' : '9px 12px',
+        borderRadius: 15,
+        margin: '0 14px 10px',
         transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
@@ -212,11 +215,11 @@ const MobileWorkspaceIntelligence = ({
             }}
           />
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--evo-text, #0F172A)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {insight.headline}
             </div>
             {!expanded && (
-              <div style={{ fontSize: 11, fontWeight: 600, color: '#64748B', marginTop: 1 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--evo-text-subtle, #64748B)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {insight.metrics.map(m => `${m.value} ${m.label}`).join(' · ')}
               </div>
             )}

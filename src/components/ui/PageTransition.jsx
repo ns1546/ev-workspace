@@ -16,15 +16,20 @@ export const FAST_EASE = {
 /**
  * MotionPage — Crisp 220ms native-feel page entrance transition.
  */
-export function MotionPage({ pageKey, children, style = {}, className = '' }) {
+export function MotionPage({ pageKey, fullHeight = false, children, style = {}, className = '' }) {
   return (
     <motion.div
       key={pageKey}
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={FAST_EASE}
       className={className}
-      style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, ...style }}
+      style={{
+        ...(fullHeight ? { height: '100%', minHeight: 0 } : { minHeight: '100%' }),
+        display: 'flex',
+        flexDirection: 'column',
+        ...style,
+      }}
     >
       {children}
     </motion.div>

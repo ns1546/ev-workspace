@@ -8,6 +8,7 @@ import { useActivity } from '../contexts/ActivityContext';
 import { ChevronLeft, ChevronRight, Plus, CheckCircle, Calendar as CalendarIcon, X, Clock, CheckSquare, Trash2, User, Edit2, Check } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile';
 import MobileExpandableText from './MobileExpandableText';
+import MobileBottomSheet from './MobileBottomSheet';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
 
@@ -375,222 +376,236 @@ const CalendarView = () => {
           </div>
         </div>
 
-        {/* Selected Day Agenda Bottom Sheet */}
-        {selectedDayItems && createPortal(
-          <div onClick={() => { setSelectedDayItems(null); setExpandedDayKey(null); }} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', zIndex: 10050, display: 'flex', alignItems: 'flex-end' }}>
-            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxHeight: '85dvh', backgroundColor: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 36px rgba(15,23,42,0.18)' }}>
-              
-              {/* Drag Handle + Header (Swipe down to close) */}
-              <div
-                onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
-                onTouchEnd={(e) => {
-                  const endY = e.changedTouches?.[0]?.clientY;
-                  if (sheetTouchY != null && endY != null && endY - sheetTouchY > 70) {
-                    setSelectedDayItems(null);
-                    setExpandedDayKey(null);
-                  }
-                  setSheetTouchY(null);
-                }}
-                style={{ backgroundColor: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', padding: '10px 16px 14px', flexShrink: 0 }}
-              >
-                <div style={{ width: '38px', height: '4px', borderRadius: '999px', backgroundColor: '#CBD5E1', margin: '0 auto 10px' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* Selected Day Agenda Bottom Sheet (Native Finger-Drag, Crisp Proportions!) */}
+        <MobileBottomSheet
+          open={Boolean(selectedDayItems)}
+          onClose={() => { setSelectedDayItems(null); setExpandedDayKey(null); }}
+          maxWidth="520px"
+          maxHeight="84dvh"
+          zIndex={10095}
+          header={
+            selectedDayItems && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                <div>
+                  <div style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--evo-text, #0F172A)', lineHeight: 1.2 }}>
+                    {monthNames[currentDate.getMonth()]} {selectedDayItems.dayNumber}
+                  </div>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--evo-text-subtle, #64748B)' }}>
+                    {selectedDayItems.items.length} {selectedDayItems.items.length === 1 ? 'item' : 'items'}
+                  </div>
+                </div>
+                {(viewMode === 'team_events' || isAdmin) && (
                   <button
                     type="button"
                     onClick={() => openCreateForDate(selectedDayItems.dateStr)}
-                    style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', fontSize: '13px', fontWeight: 700, padding: '6px 10px', borderRadius: '8px', cursor: 'pointer' }}
+                    style={{
+                      background: '#0066CC',
+                      border: 'none',
+                      color: '#FFFFFF',
+                      fontSize: '12.5px',
+                      fontWeight: 800,
+                      padding: '7px 12px',
+                      borderRadius: '10px',
+                      cursor: 'pointer',
+                    }}
                   >
                     + Add
                   </button>
-                  <div style={{ textAlign: 'center' }}>
-                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{monthNames[currentDate.getMonth()]} {selectedDayItems.dayNumber}</div>
-                    <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>{selectedDayItems.items.length} {selectedDayItems.items.length === 1 ? 'item' : 'items'}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { setSelectedDayItems(null); setExpandedDayKey(null); }}
-                    style={{ background: '#F1F5F9', border: 'none', color: '#007AFF', fontSize: '14px', fontWeight: 700, padding: '6px 12px', borderRadius: '8px', cursor: 'pointer' }}
-                  >
-                    Done
-                  </button>
-                </div>
+                )}
               </div>
-
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(40px + env(safe-area-inset-bottom))' }}>
-                {selectedDayItems.items.length === 0 ? (
-                  <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', padding: '32px 20px', textAlign: 'center', color: '#64748B', fontSize: '14px', fontWeight: 600 }}>
-                    No {viewMode === 'deadlines' ? 'tasks' : 'events'} scheduled for this day.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {selectedDayItems.items.map((item, idx) => {
-                      const itemKey = item.id || `${viewMode}-${idx}`;
-                      const isExpanded = expandedDayKey === itemKey;
-                      if (viewMode === 'deadlines') {
-                        const isDone = item.status === 'Done';
-                        const title = item.customName || item.taskName || item.serviceName || 'Task';
-                        const assigneeName = users.find(u => u.id === item.assigneeId)?.name || 'Unassigned';
-                        const isLong = title.length > 75;
-                        return (
-                          <div
-                            key={itemKey}
-                            onClick={() => setExpandedDayKey(isExpanded ? null : itemKey)}
-                            style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', padding: '14px', display: 'flex', gap: '12px', alignItems: 'flex-start', boxShadow: '0 1px 4px rgba(15,23,42,0.05)', border: '1px solid rgba(15,23,42,0.04)', cursor: 'pointer' }}
+            )
+          }
+        >
+          {selectedDayItems && (
+            <div style={{ padding: '12px 14px calc(32px + env(safe-area-inset-bottom))' }}>
+              {selectedDayItems.items.length === 0 ? (
+                <div style={{ backgroundColor: 'var(--evo-surface, #FFFFFF)', borderRadius: '15px', padding: '28px 18px', textAlign: 'center', color: 'var(--evo-text-subtle, #64748B)', fontSize: '13.5px', fontWeight: 600 }}>
+                  No {viewMode === 'deadlines' ? 'tasks' : 'events'} scheduled for this day.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                  {selectedDayItems.items.map((item, idx) => {
+                    const itemKey = item.id || `${viewMode}-${idx}`;
+                    const isExpanded = expandedDayKey === itemKey;
+                    if (viewMode === 'deadlines') {
+                      const liveTask = tasks.find((t) => t.id === item.id) || item;
+                      const isDone = liveTask.status === 'Done' || liveTask.status === 'Completed';
+                      const title = liveTask.customName || liveTask.taskName || liveTask.serviceName || 'Task';
+                      const assigneeName = users.find(u => u.id === liveTask.assigneeId)?.name || 'Unassigned';
+                      return (
+                        <div
+                          key={itemKey}
+                          onClick={() => setExpandedDayKey(isExpanded ? null : itemKey)}
+                          style={{ backgroundColor: 'var(--evo-surface, #FFFFFF)', borderRadius: '15px', padding: '12px 13px', display: 'flex', gap: '11px', alignItems: 'flex-start', boxShadow: 'var(--evo-shadow-xs, 0 1px 3px rgba(15,23,42,0.05))', border: '1px solid var(--evo-border, rgba(15,23,42,0.06))', cursor: 'pointer' }}
+                        >
+                          <button
+                            type="button"
+                            aria-label={isDone ? 'Completed' : 'Mark done'}
+                            onClick={(e) => { e.stopPropagation(); if (!isDone) markTaskDone(liveTask.id, title, e); }}
+                            style={{ width: '22px', height: '22px', minHeight: '22px', marginTop: '2px', borderRadius: '50%', border: isDone ? 'none' : '1.5px solid #CBD5E1', backgroundColor: isDone ? '#10B981' : 'var(--evo-surface, #FFFFFF)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer', padding: 0 }}
                           >
+                            {isDone && <Check size={13} color="white" strokeWidth={2.6} />}
+                          </button>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <MobileExpandableText
+                              text={title}
+                              title={`${monthNames[currentDate.getMonth()]} ${selectedDayItems.dayNumber} · Task`}
+                              subtitle={`${liveTask.dueTime || 'All Day'} · ${assigneeName}`}
+                              maxLines={2}
+                              threshold={70}
+                              fontSize={14}
+                              fontWeight={600}
+                              color={isDone ? '#64748B' : 'var(--evo-text, #0F172A)'}
+                              textDecoration={isDone ? 'line-through' : 'none'}
+                            />
+                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px', marginTop: '7px' }}>
+                              <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '2px 7px', borderRadius: '6px' }}>
+                                {liveTask.dueTime || 'All Day'}
+                              </span>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#0066CC', background: '#EFF6FF', padding: '2px 7px', borderRadius: '6px' }}>
+                                {assigneeName.split(' ')[0]}
+                              </span>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: isDone ? '#059669' : '#EA580C', background: isDone ? '#ECFDF5' : '#FFF7ED', padding: '2px 7px', borderRadius: '6px' }}>
+                                {isDone ? 'Done' : (liveTask.status || 'Pending')}
+                              </span>
+                            </div>
+                          </div>
+                          {(isAdmin || liveTask.createdBy === currentUser?.uid) && (
                             <button
                               type="button"
-                              aria-label={isDone ? 'Completed' : 'Mark done'}
-                              onClick={(e) => { e.stopPropagation(); if (!isDone) markTaskDone(item.id, title, e); }}
-                              style={{ width: '24px', height: '24px', marginTop: '2px', borderRadius: '50%', border: isDone ? 'none' : '1.5px solid #CBD5E1', backgroundColor: isDone ? '#34C759' : '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer', padding: 0 }}
+                              onClick={(e) => { e.stopPropagation(); openEditModal(liveTask, 'task'); }}
+                              style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', padding: '5px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, flexShrink: 0, cursor: 'pointer' }}
                             >
-                              {isDone && <Check size={14} color="white" />}
+                              Edit
                             </button>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <MobileExpandableText
-                                text={title}
-                                title={`${monthNames[currentDate.getMonth()]} ${selectedDayItems.dayNumber} · Task`}
-                                subtitle={`${item.dueTime || 'All Day'} · ${assigneeName}`}
-                                maxLines={2}
-                                threshold={70}
-                                fontSize={14.5}
-                                fontWeight={600}
-                                color={isDone ? '#64748B' : '#0F172A'}
-                                textDecoration={isDone ? 'line-through' : 'none'}
-                              />
-                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' }}>
-                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '3px 8px', borderRadius: '6px' }}>
-                                  {item.dueTime || 'All Day'}
-                                </span>
-                                <span style={{ fontSize: '11px', fontWeight: 700, color: '#0066CC', background: '#EFF6FF', padding: '3px 8px', borderRadius: '6px' }}>
-                                  {assigneeName}
-                                </span>
-                                <span style={{ fontSize: '11px', fontWeight: 700, color: isDone ? '#15803D' : '#C2410C', background: isDone ? '#DCFCE7' : '#FFEDD5', padding: '3px 8px', borderRadius: '6px' }}>
-                                  {isDone ? 'Done' : (item.status || 'Pending')}
-                                </span>
-                              </div>
+                          )}
+                        </div>
+                      );
+                    } else {
+                      return (
+                        <div
+                          key={itemKey}
+                          onClick={() => setExpandedDayKey(isExpanded ? null : itemKey)}
+                          style={{ backgroundColor: 'var(--evo-surface, #FFFFFF)', borderRadius: '15px', padding: '12px 13px', display: 'flex', gap: '10px', alignItems: 'flex-start', boxShadow: 'var(--evo-shadow-xs, 0 1px 3px rgba(15,23,42,0.05))', border: '1px solid var(--evo-border, rgba(15,23,42,0.06))', cursor: 'pointer' }}
+                        >
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <MobileExpandableText
+                              text={item.title || 'Event'}
+                              title={`${monthNames[currentDate.getMonth()]} ${selectedDayItems.dayNumber} · Event`}
+                              subtitle={`${item.timeStr || 'All Day'} · ${item.type || 'event'}`}
+                              maxLines={2}
+                              threshold={70}
+                              fontSize={14}
+                              fontWeight={600}
+                              color="var(--evo-text, #0F172A)"
+                            />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '7px' }}>
+                              <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '2px 7px', borderRadius: '6px' }}>
+                                {item.timeStr || 'All Day'}
+                              </span>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: item.type === 'urgent' ? '#DC2626' : '#0066CC', background: item.type === 'urgent' ? '#FEF2F2' : '#EFF6FF', padding: '2px 7px', borderRadius: '6px', textTransform: 'capitalize' }}>
+                                {item.type || 'event'}
+                              </span>
                             </div>
-                            {(isAdmin || item.createdBy === currentUser?.uid) && (
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); openEditModal(item, 'task'); }}
-                                style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', padding: '6px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, flexShrink: 0, cursor: 'pointer' }}
-                              >
-                                Edit
-                              </button>
-                            )}
                           </div>
-                        );
-                      } else {
-                        const isLong = (item.title || '').length > 75;
-                        return (
-                          <div
-                            key={itemKey}
-                            onClick={() => setExpandedDayKey(isExpanded ? null : itemKey)}
-                            style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', padding: '14px', display: 'flex', gap: '12px', alignItems: 'flex-start', boxShadow: '0 1px 4px rgba(15,23,42,0.05)', border: '1px solid rgba(15,23,42,0.04)', cursor: 'pointer' }}
-                          >
-                            <div style={{ width: '4px', minHeight: '38px', alignSelf: 'stretch', borderRadius: '4px', backgroundColor: item.type === 'urgent' ? '#FF3B30' : '#007AFF', flexShrink: 0 }} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: '15px',
-                                  lineHeight: 1.4,
-                                  fontWeight: 600,
-                                  color: '#0F172A',
-                                  ...(isExpanded
-                                    ? { whiteSpace: 'normal', wordBreak: 'break-word' }
-                                    : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }),
-                                }}
-                              >
-                                {item.title}
-                              </div>
-                              {isLong && (
-                                <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0066CC', marginTop: '3px' }}>
-                                  {isExpanded ? 'Show less' : 'Tap to read full details'}
-                                </div>
-                              )}
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px' }}>
-                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '3px 8px', borderRadius: '6px' }}>
-                                  {item.timeStr || 'All Day'}
-                                </span>
-                                <span style={{ fontSize: '11px', fontWeight: 700, color: item.type === 'urgent' ? '#DC2626' : '#0066CC', background: item.type === 'urgent' ? '#FEF2F2' : '#EFF6FF', padding: '3px 8px', borderRadius: '6px', textTransform: 'capitalize' }}>
-                                  {item.type || 'event'}
-                                </span>
-                              </div>
-                            </div>
-                            {(isAdmin || item.createdBy === currentUser?.uid) && (
-                              <button
-                                type="button"
-                                onClick={(e) => { e.stopPropagation(); openEditModal(item, 'event'); }}
-                                style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', padding: '6px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, flexShrink: 0, cursor: 'pointer' }}
-                              >
-                                Edit
-                              </button>
-                            )}
-                          </div>
-                        );
-                      }
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-        {/* Create/Edit Modal Bottom Sheet */}
-        {isEventModalOpen && (
-          <div onClick={() => setIsEventModalOpen(false)} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', zIndex: 800, display: 'flex', alignItems: 'flex-end' }}>
-            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxHeight: '90vh', backgroundColor: '#f2f2f7', borderRadius: '10px 10px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-              
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px', backgroundColor: '#f2f2f7', borderBottom: '0.5px solid #c6c6c8' }}>
-                <button onClick={() => setIsEventModalOpen(false)} style={{ background: 'none', border: 'none', color: '#007aff', fontSize: '17px', padding: 0 }}>Cancel</button>
-                <div style={{ fontSize: '17px', fontWeight: 600, color: '#000' }}>{editItemId ? 'Edit' : 'New'} {viewMode === 'deadlines' ? 'Task' : 'Event'}</div>
-                <button onClick={handleAddEvent} disabled={!newEventTitle || !newEventDate} style={{ background: 'none', border: 'none', color: (!newEventTitle || !newEventDate) ? '#8e8e93' : '#007aff', fontSize: '17px', fontWeight: 600, padding: 0 }}>Save</button>
-              </div>
-
-              <div style={{ flex: 1, overflowY: 'auto', padding: '24px 16px' }}>
-                <div style={{ backgroundColor: 'white', borderRadius: '10px', overflow: 'hidden', marginBottom: '24px' }}>
-                  <div style={{ padding: '4px 16px', borderBottom: '0.5px solid #c6c6c8' }}>
-                    <input type="text" value={newEventTitle} onChange={e => setNewEventTitle(e.target.value)} placeholder="Title" style={{ width: '100%', border: 'none', padding: '12px 0', fontSize: '17px', outline: 'none' }} />
-                  </div>
-                  <div style={{ padding: '12px 16px', borderBottom: '0.5px solid #c6c6c8', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: '17px', color: '#000' }}>Date</div>
-                    <input type="date" value={newEventDate} onChange={e => setNewEventDate(e.target.value)} style={{ border: 'none', outline: 'none', fontSize: '17px', color: '#8e8e93', textAlign: 'right', backgroundColor: 'transparent' }} />
-                  </div>
-                  <div style={{ padding: '12px 16px', borderBottom: viewMode === 'team_events' || isAdmin ? '0.5px solid #c6c6c8' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ fontSize: '17px', color: '#000' }}>Time</div>
-                    <input type="time" value={newEventTime} onChange={e => setNewEventTime(e.target.value)} style={{ border: 'none', outline: 'none', fontSize: '17px', color: '#8e8e93', textAlign: 'right', backgroundColor: 'transparent' }} />
-                  </div>
-                  {viewMode === 'deadlines' && isAdmin && (
-                    <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ fontSize: '17px', color: '#000' }}>Assignee</div>
-                      <select value={newEventAssignee} onChange={e => setNewEventAssignee(e.target.value)} style={{ border: 'none', outline: 'none', fontSize: '17px', color: '#8e8e93', textAlign: 'right', backgroundColor: 'transparent', WebkitAppearance: 'none', dir: 'rtl' }}>
-                        <option value="" disabled>Select User</option>
-                        {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                      </select>
-                    </div>
-                  )}
-                  {viewMode === 'team_events' && (
-                    <div style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ fontSize: '17px', color: '#000' }}>Type</div>
-                      <select value={newEventType} onChange={e => setNewEventType(e.target.value)} style={{ border: 'none', outline: 'none', fontSize: '17px', color: '#8e8e93', textAlign: 'right', backgroundColor: 'transparent', WebkitAppearance: 'none', dir: 'rtl' }}>
-                        <option value="meeting">Meeting</option>
-                        <option value="urgent">Urgent</option>
-                        <option value="holiday">Holiday</option>
-                      </select>
-                    </div>
-                  )}
+                          {(isAdmin || item.createdBy === currentUser?.uid) && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); openEditModal(item, 'event'); }}
+                              style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', padding: '5px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, flexShrink: 0, cursor: 'pointer' }}
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+                  })}
                 </div>
-                {editItemId && (
-                  <button onClick={(e) => { handleDeleteItem(editItemId, viewMode === 'deadlines' ? 'task' : 'event', e); setIsEventModalOpen(false); }} style={{ width: '100%', backgroundColor: 'white', color: '#ff3b30', border: 'none', padding: '14px', borderRadius: '10px', fontSize: '17px', fontWeight: 600 }}>
-                    Delete Event
-                  </button>
-                )}
-              </div>
+              )}
             </div>
+          )}
+        </MobileBottomSheet>
+
+        {/* Create/Edit Modal Bottom Sheet (Portaled ABOVE Selected Day Sheet at zIndex 10120!) */}
+        <MobileBottomSheet
+          open={isEventModalOpen}
+          onClose={() => setIsEventModalOpen(false)}
+          maxWidth="520px"
+          maxHeight="88dvh"
+          zIndex={10120}
+          header={
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>
+                {editItemId ? 'Edit' : 'New'} {viewMode === 'deadlines' ? 'Task' : 'Event'}
+              </div>
+              <button
+                type="button"
+                onClick={handleAddEvent}
+                disabled={!newEventTitle || !newEventDate}
+                style={{
+                  background: (!newEventTitle || !newEventDate) ? '#E2E8F0' : '#0066CC',
+                  color: (!newEventTitle || !newEventDate) ? '#94A3B8' : '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '10px',
+                  padding: '7px 14px',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  cursor: (!newEventTitle || !newEventDate) ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Save
+              </button>
+            </div>
+          }
+        >
+          <div style={{ padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ background: 'var(--evo-surface, #FFFFFF)', borderRadius: '15px', padding: '13px', border: '1px solid var(--evo-border, #E2E8F0)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Title *</div>
+                <input type="text" value={newEventTitle} onChange={e => setNewEventTitle(e.target.value)} placeholder="Enter title..." style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14.5px', fontWeight: 600 }} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Date</div>
+                  <input type="date" value={newEventDate} onChange={e => setNewEventDate(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13.5px', fontWeight: 600 }} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Time</div>
+                  <input type="time" value={newEventTime} onChange={e => setNewEventTime(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13.5px', fontWeight: 600 }} />
+                </div>
+              </div>
+              {viewMode === 'deadlines' && isAdmin && (
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Assignee</div>
+                  <select value={newEventAssignee} onChange={e => setNewEventAssignee(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 600 }}>
+                    <option value="">Unassigned</option>
+                    {users.map(u => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+                  </select>
+                </div>
+              )}
+              {viewMode === 'team_events' && (
+                <div>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Event Type</div>
+                  <select value={newEventType} onChange={e => setNewEventType(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 600 }}>
+                    <option value="meeting">Meeting</option>
+                    <option value="urgent">Urgent</option>
+                    <option value="holiday">Holiday</option>
+                  </select>
+                </div>
+              )}
+            </div>
+            {editItemId && (
+              <button
+                type="button"
+                onClick={(e) => { handleDeleteItem(editItemId, viewMode === 'deadlines' ? 'task' : 'event', e); setIsEventModalOpen(false); }}
+                style={{ width: '100%', backgroundColor: '#FEF2F2', color: '#DC2626', border: 'none', padding: '12px', borderRadius: '12px', fontSize: '14px', fontWeight: 800, cursor: 'pointer' }}
+              >
+                Delete {viewMode === 'deadlines' ? 'Task' : 'Event'}
+              </button>
+            )}
           </div>
-        )}
+        </MobileBottomSheet>
 
       </div>
     );

@@ -23,7 +23,9 @@ import {
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { useIsMobile } from '../hooks/useIsMobile';
+import MobileBottomSheet from './MobileBottomSheet';
 import { canEditPage, isUserAdmin } from '../utils/permissions';
 import {
   computePace,
@@ -98,6 +100,7 @@ function getPaceBadge(status) {
 export default function DeliveryHub({ embedded = false, initialTab = 'today', lockedClientId = null }) {
   const { currentUser, userData } = useAuth();
   const { sendNotification } = useNotifications();
+  const { confirm } = useConfirm();
   const isMobile = useIsMobile();
 
   const role = (userData?.role || '').toLowerCase();
@@ -1083,203 +1086,153 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
       </div>
 
       {/* CLIENT MONTH DETAIL BOTTOM SHEET */}
-      {selectedClientSummary && createPortal(
-        <div
-          onClick={() => setSelectedClientId(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)', zIndex: 10050, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '560px', maxHeight: '85dvh', background: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+      <MobileBottomSheet
+        open={Boolean(selectedClientSummary)}
+        onClose={() => setSelectedClientId(null)}
+        title={selectedClientSummary?.client?.name || ''}
+        subtitle={selectedClientSummary ? `${formatCycleLabel(cycle)} · ${selectedClientSummary.pace.published}/${selectedClientSummary.pace.committed} delivered` : ''}
+        rightAction={selectedClientSummary ? (
+          <button
+            type="button"
+            onClick={() => {
+              setAddOnForm((p) => ({ ...p, clientId: selectedClientSummary.client.id }));
+              setAddOnOpen(true);
+            }}
+            style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: '9px', padding: '6px 11px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
           >
-            <div
-              onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
-              onTouchEnd={(e) => {
-                const endY = e.changedTouches?.[0]?.clientY;
-                if (sheetTouchY != null && endY != null && endY - sheetTouchY > 70) setSelectedClientId(null);
-                setSheetTouchY(null);
-              }}
-              style={{ background: '#FFFFFF', padding: '10px 16px 14px', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}
-            >
-              <div style={{ width: '38px', height: '4px', borderRadius: '999px', background: '#CBD5E1', margin: '0 auto 10px' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{selectedClientSummary.client.name}</div>
-                  <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
-                    {formatCycleLabel(cycle)} · {selectedClientSummary.pace.published}/{selectedClientSummary.pace.committed} delivered
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddOnForm((p) => ({ ...p, clientId: selectedClientSummary.client.id }));
-                      setAddOnOpen(true);
-                    }}
-                    style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: '8px', padding: '6px 10px', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    + Add-On
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedClientId(null)}
-                    style={{ background: '#F1F5F9', color: '#007AFF', border: 'none', borderRadius: '8px', padding: '6px 12px', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    Done
-                  </button>
-                </div>
+            + Add-On
+          </button>
+        ) : null}
+        zIndex={10090}
+        maxHeight="85dvh"
+        bg="#F2F2F7"
+      >
+        {selectedClientSummary && (
+          <div style={{ padding: '14px 14px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {selectedClientSummary.items.length === 0 ? (
+              <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13.5px' }}>
+                No deliverables for this client in {formatCycleLabel(cycle)}.
               </div>
-            </div>
-
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(40px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {selectedClientSummary.items.length === 0 ? (
-                <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13.5px' }}>
-                  No deliverables for this client in {formatCycleLabel(cycle)}.
-                </div>
-              ) : (
-                selectedClientSummary.items.map((d) => (
-                  <div
-                    key={d.id}
-                    onClick={() => openDeliverableModal(d)}
-                    style={{ background: '#FFFFFF', borderRadius: '14px', padding: '13px 14px', boxShadow: '0 1px 3px rgba(15,23,42,0.05)', cursor: 'pointer' }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: d.status === 'skipped' ? '#94A3B8' : '#0F172A', textDecoration: d.status === 'skipped' ? 'line-through' : 'none' }}>
-                        {d.title}
-                      </div>
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: d.status === 'published' ? '#15803D' : '#475569', background: d.status === 'published' ? '#DCFCE7' : '#F1F5F9', padding: '2px 8px', borderRadius: '6px' }}>
-                        {d.status === 'published' ? 'Published' : d.status === 'skipped' ? 'Skipped' : d.publishDate}
-                      </span>
+            ) : (
+              selectedClientSummary.items.map((d) => (
+                <div
+                  key={d.id}
+                  onClick={() => openDeliverableModal(d)}
+                  style={{ background: '#FFFFFF', borderRadius: '14px', padding: '13px 14px', boxShadow: '0 1px 3px rgba(15,23,42,0.05)', cursor: 'pointer' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: d.status === 'skipped' ? '#94A3B8' : '#0F172A', textDecoration: d.status === 'skipped' ? 'line-through' : 'none' }}>
+                      {d.title}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      {(d.stages || []).map((st) => (
-                        <span
-                          key={st.key}
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 700,
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            background:
-                              st.status === 'done'
-                                ? '#DCFCE7'
-                                : st.status === 'skipped'
-                                ? '#F1F5F9'
-                                : st.status === 'pending_verify'
-                                ? '#EDE9FE'
-                                : st.status === 'active'
-                                ? '#EFF6FF'
-                                : '#F8FAFC',
-                            color:
-                              st.status === 'done'
-                                ? '#15803D'
-                                : st.status === 'skipped'
-                                ? '#94A3B8'
-                                : st.status === 'pending_verify'
-                                ? '#6D28D9'
-                                : st.status === 'active'
-                                ? '#0066CC'
-                                : '#94A3B8',
-                          }}
-                        >
-                          {st.status === 'done' ? '✓ ' : st.status === 'skipped' ? '↷ ' : ''}
-                          {st.label}
-                        </span>
-                      ))}
-                    </div>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: d.status === 'published' ? '#15803D' : '#475569', background: d.status === 'published' ? '#DCFCE7' : '#F1F5F9', padding: '2px 8px', borderRadius: '6px' }}>
+                      {d.status === 'published' ? 'Published' : d.status === 'skipped' ? 'Skipped' : d.publishDate}
+                    </span>
                   </div>
-                ))
-              )}
-            </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    {(d.stages || []).map((st) => (
+                      <span
+                        key={st.key}
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          background:
+                            st.status === 'done'
+                              ? '#DCFCE7'
+                              : st.status === 'skipped'
+                              ? '#F1F5F9'
+                              : st.status === 'pending_verify'
+                              ? '#EDE9FE'
+                              : st.status === 'active'
+                              ? '#EFF6FF'
+                              : '#F8FAFC',
+                          color:
+                            st.status === 'done'
+                              ? '#15803D'
+                              : st.status === 'skipped'
+                              ? '#94A3B8'
+                              : st.status === 'pending_verify'
+                              ? '#6D28D9'
+                              : st.status === 'active'
+                              ? '#0066CC'
+                              : '#94A3B8',
+                        }}
+                      >
+                        {st.status === 'done' ? '✓ ' : st.status === 'skipped' ? '↷ ' : ''}
+                        {st.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* DELIVERABLE STAGE WORK / SUBMIT / VERIFY / DRIVE LINK MODAL */}
-      {activeModalDeliv && createPortal(
-        <div
-          onClick={() => setActiveModalDeliv(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(4px)', zIndex: 10060, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '520px', maxHeight: '85dvh', background: '#FFFFFF', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+      <MobileBottomSheet
+        open={Boolean(activeModalDeliv)}
+        onClose={() => setActiveModalDeliv(null)}
+        title={activeModalDeliv?.title || 'Deliverable'}
+        subtitle={activeModalDeliv?.clientName || ''}
+        rightAction={activeModalDeliv && isManager && !editingTitle ? (
+          <button
+            type="button"
+            onClick={() => {
+              setTitleDraft(activeModalDeliv.title || '');
+              setEditingTitle(true);
+            }}
+            title="Rename task"
+            style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', borderRadius: '8px', padding: '6px 10px', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
           >
-            <div
-              onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
-              onTouchEnd={(e) => {
-                const endY = e.changedTouches?.[0]?.clientY;
-                if (sheetTouchY != null && endY != null && endY - sheetTouchY > 70) setActiveModalDeliv(null);
-                setSheetTouchY(null);
-              }}
-              style={{ padding: '10px 16px 12px', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}
-            >
-              <div style={{ width: '38px', height: '4px', borderRadius: '999px', background: '#CBD5E1', margin: '0 auto 8px' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeModalDeliv.clientName}</div>
-                  {editingTitle && isManager ? (
-                    <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                      <input
-                        type="text"
-                        value={titleDraft}
-                        onChange={(e) => setTitleDraft(e.target.value)}
-                        onKeyDown={async (e) => {
-                          if (e.key === 'Enter' && titleDraft.trim()) {
-                            await renameDeliverable(activeModalDeliv, titleDraft);
-                            setEditingTitle(false);
-                            showToast('Task name updated & synced to EvoBoard');
-                          }
-                        }}
-                        style={{ flex: 1, padding: '6px 9px', borderRadius: '8px', border: '1.5px solid #0066CC', fontSize: '14px', fontWeight: 700, minWidth: 0 }}
-                        autoFocus
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!titleDraft.trim()) return;
-                          await renameDeliverable(activeModalDeliv, titleDraft);
-                          setEditingTitle(false);
-                          showToast('Task name updated & synced to EvoBoard');
-                        }}
-                        style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#0066CC', color: '#FFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        Save
-                      </button>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {activeModalDeliv.title}
-                      </div>
-                      {isManager && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTitleDraft(activeModalDeliv.title || '');
-                            setEditingTitle(true);
-                          }}
-                          title="Rename task"
-                          style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', borderRadius: '7px', padding: '4px 6px', display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flexShrink: 0 }}
-                        >
-                          <Edit3 size={13} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+            <Edit3 size={12} /> Rename
+          </button>
+        ) : null}
+        zIndex={10105}
+        maxHeight="88dvh"
+        bg="#FFFFFF"
+      >
+        {activeModalDeliv && (
+          <div style={{ padding: '14px 16px calc(28px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {editingTitle && isManager && (
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={async (e) => {
+                    if (e.key === 'Enter' && titleDraft.trim()) {
+                      await renameDeliverable(activeModalDeliv, titleDraft);
+                      setEditingTitle(false);
+                      showToast('Task name updated & synced to EvoBoard');
+                    }
+                  }}
+                  style={{ flex: 1, padding: '8px 10px', borderRadius: '10px', border: '1.5px solid #0066CC', fontSize: '14px', fontWeight: 700, minWidth: 0 }}
+                  autoFocus
+                />
                 <button
                   type="button"
-                  onClick={() => setActiveModalDeliv(null)}
-                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
+                  onClick={async () => {
+                    if (!titleDraft.trim()) return;
+                    await renameDeliverable(activeModalDeliv, titleDraft);
+                    setEditingTitle(false);
+                    showToast('Task name updated & synced to EvoBoard');
+                  }}
+                  style={{ padding: '8px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFF', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
                 >
-                  <X size={16} />
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingTitle(false)}
+                  style={{ padding: '8px 10px', borderRadius: '10px', border: 'none', background: '#F1F5F9', color: '#64748B', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Cancel
                 </button>
               </div>
-            </div>
-
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px calc(44px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            )}
               {/* Stage Timeline with Clickable Drive Links */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {(activeModalDeliv.stages || []).map((st) => {
@@ -1515,6 +1468,13 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                       <button
                         type="button"
                         onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Skip This Deliverable?',
+                            message: `Mark "${activeModalDeliv.title}" as skipped for ${formatCycleLabel(cycle)}?`,
+                            confirmText: 'Skip',
+                            type: 'warning',
+                          });
+                          if (!ok) return;
                           await skipDeliverable(activeModalDeliv, notesInput || 'Skipped by Admin');
                           setActiveModalDeliv(null);
                           showToast('Deliverable skipped for this month');
@@ -1527,6 +1487,13 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                     <button
                       type="button"
                       onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete Deliverable?',
+                          message: `Permanently delete "${activeModalDeliv.title}" and its synced task?`,
+                          confirmText: 'Delete',
+                          type: 'danger',
+                        });
+                        if (!ok) return;
                         await deleteDeliverable(activeModalDeliv);
                         setActiveModalDeliv(null);
                         showToast('Deliverable deleted');
@@ -1538,27 +1505,24 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                   </div>
                 </div>
               )}
-            </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
 
       {/* ADD-ON / EXTRA SERVICE MODAL */}
-      {addOnOpen && createPortal(
-        <div
-          onClick={() => setAddOnOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+      <MobileBottomSheet
+        open={addOnOpen}
+        onClose={() => setAddOnOpen(false)}
+        title="Add Extra Deliverable"
+        subtitle="One-time or add-on client service"
+        zIndex={10120}
+        maxHeight="85dvh"
+        bg="#FFFFFF"
+      >
+        <form
+          onSubmit={handleCreateAddOn}
+          style={{ padding: '16px 16px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCreateAddOn}
-            style={{ width: '100%', maxWidth: '420px', maxHeight: '85dvh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px 20px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Add Extra / One-Time Deliverable</span>
-              <button type="button" onClick={() => setAddOnOpen(false)} style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer' }}><X size={18} /></button>
-            </div>
             <select
               required
               value={addOnForm.clientId}
@@ -1608,10 +1572,8 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
             >
               {submitting ? 'Creating...' : 'Create Deliverable'}
             </button>
-          </form>
-        </div>,
-        document.body
-      )}
+        </form>
+      </MobileBottomSheet>
 
       {/* DELAY REPORT & AUTO RE-PLAN SHEET */}
       {delayTarget && (
@@ -1630,20 +1592,16 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
       )}
 
       {/* ADMIN OFF-DAY MANAGER MODAL */}
-      {offDayOpen && isAdmin && createPortal(
-        <div
-          onClick={() => setOffDayOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '440px', maxHeight: '85dvh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px 20px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Agency Off-Days & Half-Days</span>
-              <button type="button" onClick={() => setOffDayOpen(false)} style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer' }}><X size={18} /></button>
-            </div>
-
+      <MobileBottomSheet
+        open={Boolean(offDayOpen && isAdmin)}
+        onClose={() => setOffDayOpen(false)}
+        title="Agency Off-Days & Half-Days"
+        subtitle="Configure weekly off-days & custom holiday rules"
+        zIndex={10120}
+        maxHeight="85dvh"
+        bg="#FFFFFF"
+      >
+        <div style={{ padding: '16px 16px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', marginBottom: '8px' }}>Weekly Off-Days (optional — tap to toggle)</div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -1722,10 +1680,8 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                 ))}
               </div>
             )}
-          </div>
-        </div>,
-        document.body
-      )}
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 }

@@ -85,10 +85,10 @@ const Dashboard = () => {
     const memberColors = ['#AF52DE','#0066CC','#34C759','#FF9500','#FF3B30','#5AC8FA'];
 
     const statCards = [
-      { label: 'Pending',   value: pending.length,   bg: '#FF9500', icon: <Clock size={18} color="white"/>,       onClick: () => handleInspect({ title:'Pending Tasks',   type:'tasks',   data: pending }) },
-      { label: 'Completed', value: done.length,       bg: '#34C759', icon: <CheckCircle size={18} color="white"/>, onClick: () => handleInspect({ title:'Completed Tasks', type:'tasks',   data: done }) },
-      { label: isAdmin ? 'Clients' : 'My Tasks', value: isAdmin ? clients.length : myTasks.length, bg: '#0066CC', icon: <Briefcase size={18} color="white"/>, onClick: () => handleInspect({ title: isAdmin?'Clients':'My Tasks', type: isAdmin?'clients':'tasks', data: isAdmin?clients:myTasks }) },
-      { label: 'Team',      value: team.length,       bg: '#AF52DE', icon: <Users size={18} color="white"/>,       onClick: () => window.dispatchEvent(new CustomEvent('navigate',{detail:{menu:'team'}})) },
+      { label: 'Pending',   value: pending.length,   bg: 'rgba(234,88,12,0.12)',   icon: <Clock size={17} color="#EA580C"/>,       onClick: () => handleInspect({ title:'Pending Tasks',   type:'tasks',   data: pending }) },
+      { label: 'Completed', value: done.length,       bg: 'rgba(5,150,105,0.12)',   icon: <CheckCircle size={17} color="#059669"/>, onClick: () => handleInspect({ title:'Completed Tasks', type:'tasks',   data: done }) },
+      { label: isAdmin ? 'Clients' : 'My Tasks', value: isAdmin ? clients.length : myTasks.length, bg: 'rgba(0,102,204,0.12)', icon: <Briefcase size={17} color="#0066CC"/>, onClick: () => handleInspect({ title: isAdmin?'Clients':'My Tasks', type: isAdmin?'clients':'tasks', data: isAdmin?clients:myTasks }) },
+      { label: 'Team',      value: team.length,       bg: 'rgba(124,58,237,0.12)',  icon: <Users size={17} color="#7C3AED"/>,       onClick: () => window.dispatchEvent(new CustomEvent('navigate',{detail:{menu:'team'}})) },
     ];
 
     const quickActions = [
@@ -191,36 +191,36 @@ const Dashboard = () => {
             {/* Today's Progress + 7-Day Velocity Sparkline */}
             {myTasks.length > 0 && (
               <>
-                <div className="evo-mob-section-title">
-                  <span>Progress & 7-Day Velocity</span>
-                  <span style={{ color: '#34C759', fontWeight: 800 }}>
+                <div className="evo-mob-section-title" style={{ padding: '4px 16px 6px' }}>
+                  <span>7-Day Velocity</span>
+                  <span style={{ color: '#059669', fontWeight: 800 }}>
                     {Math.round((done.length / myTasks.length) * 100)}%
                   </span>
                 </div>
-                <div className="evo-mob-card" style={{ margin: '0 16px' }}>
+                <div className="evo-mob-card" style={{ margin: '0 14px', padding: '12px 14px', borderRadius: 15 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>{todayDone} completed today</span>
-                    <span style={{ fontSize: 12.5, color: '#64748B', fontWeight: 600 }}>{pending.length} pending · {myTasks.length} total</span>
+                    <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>{todayDone} completed today</span>
+                    <span style={{ fontSize: 11.5, color: 'var(--evo-text-subtle, #64748B)', fontWeight: 600 }}>{pending.length} pending · {myTasks.length} total</span>
                   </div>
-                  <div className="mob-progress" style={{ marginBottom: 14 }}>
+                  <div className="mob-progress" style={{ height: 5, marginBottom: 12 }}>
                     <div className="mob-progress__fill" style={{
                       width: `${Math.round((done.length / myTasks.length) * 100)}%`,
-                      background: 'linear-gradient(90deg, #0066CC, #34C759)'
+                      background: 'linear-gradient(90deg, #0066CC, #10B981)'
                     }} />
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, alignItems: 'end', height: 52, paddingTop: 4 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, alignItems: 'end', height: 42 }}>
                     {last7Days.map((d, idx) => (
                       <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                        <div style={{ width: '100%', maxWidth: 26, height: 32, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', background: '#F1F5F9', borderRadius: 6, overflow: 'hidden' }}>
+                        <div style={{ width: '100%', maxWidth: 22, height: 24, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', background: 'var(--evo-surface-2, #F1F5F9)', borderRadius: 5, overflow: 'hidden' }}>
                           <div style={{
                             width: '100%',
-                            height: d.count > 0 ? `${Math.max(16, Math.round((d.count / max7) * 100))}%` : '4px',
+                            height: d.count > 0 ? `${Math.max(18, Math.round((d.count / max7) * 100))}%` : '3px',
                             background: d.isToday ? '#0066CC' : (d.count > 0 ? '#10B981' : '#CBD5E1'),
-                            borderRadius: 6,
+                            borderRadius: 5,
                             transition: 'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
                           }} />
                         </div>
-                        <span style={{ fontSize: 10.5, fontWeight: d.isToday ? 800 : 600, color: d.isToday ? '#0066CC' : '#94A3B8' }}>{d.day}</span>
+                        <span style={{ fontSize: 10, fontWeight: d.isToday ? 800 : 600, color: d.isToday ? '#0066CC' : '#94A3B8' }}>{d.day}</span>
                       </div>
                     ))}
                   </div>
@@ -298,10 +298,23 @@ const Dashboard = () => {
               </>
             )}
             {pending.length === 0 && (
-              <div style={{ margin: '12px 16px 0', background: 'var(--evo-surface, #FFFFFF)', borderRadius: 18, padding: '24px 18px', textAlign: 'center', border: '1px solid var(--evo-border, rgba(15,23,42,0.06))' }}>
-                <CheckCircle size={32} color="#10B981" style={{ marginBottom: 8 }} />
-                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>All caught up</div>
-                <div style={{ fontSize: 12.5, color: 'var(--evo-text-subtle, #64748B)', marginTop: 3 }}>Zero pending tasks right now.</div>
+              <div style={{ margin: '10px 14px 16px', background: 'var(--evo-surface, #FFFFFF)', borderRadius: 15, padding: '14px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: '1px solid var(--evo-border, rgba(15,23,42,0.06))', boxShadow: 'var(--evo-shadow-xs)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 11, background: 'var(--evo-success-soft, #ECFDF5)', color: '#059669', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <CheckCircle size={18} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>All caught up</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--evo-text-subtle, #64748B)' }}>Zero pending tasks right now</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))}
+                  style={{ padding: '7px 11px', borderRadius: 10, border: 'none', background: 'var(--evo-accent-soft, #EFF6FF)', color: 'var(--evo-accent, #0066CC)', fontSize: 12, fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}
+                >
+                  + Give Work
+                </button>
               </div>
             )}
           </>
