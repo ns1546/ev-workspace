@@ -13,7 +13,11 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { formatCycle } from '../delivery/engine';
 import { DEFAULT_PIPELINE_TEMPLATES, getTemplateById, inferTemplateId, resolveTemplateForService } from '../delivery/templates';
-import { generateMonthlyCycle } from '../delivery/deliveryActions';
+import {
+  cleanupRemovedServiceDeliverables,
+  generateMonthlyCycle,
+  syncEditedServiceDeliverables,
+} from '../delivery/deliveryActions';
 import { ServiceStageManagerPanel } from '../delivery/ServiceStageManager';
 import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows';
 import DeliveryHub from './DeliveryHub';
@@ -402,7 +406,14 @@ const ClientManagement = () => {
           isAddOn: Boolean(edited.isAddOn),
           ...(cleanStages ? { customStages: cleanStages } : {}),
         });
-        generateMonthlyCycle(formatCycle(new Date())).catch(() => {});
+        const curCycle = formatCycle(new Date());
+        syncEditedServiceDeliverables(
+          activeClient.id,
+          editingServiceId,
+          { name: edited.name.trim(), isAddOn: Boolean(edited.isAddOn) },
+          curCycle
+        ).catch(() => {});
+        generateMonthlyCycle(curCycle).catch(() => {});
       } else {
         const batch = writeBatch(db);
         const validServices = serviceForms.filter(s => s.name.trim() !== '');
@@ -860,7 +871,8 @@ const ClientManagement = () => {
                             onClick={async (e) => {
                               e.stopPropagation();
                               if (await confirm(`Remove "${svc.name}"?`)) {
-                                deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id));
+                                await deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id));
+                                cleanupRemovedServiceDeliverables(activeClient.id, svc.id, formatCycle(new Date())).catch(() => {});
                               }
                             }}
                             style={{ background: '#FEF2F2', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 9px', borderRadius: 8 }}
@@ -938,17 +950,15 @@ const ClientManagement = () => {
           </>
           )}
 
-          {/* Close Client Sheet (Preserves all details in Closed Clients) */}
-          {closeModalClient && (
-            <>
-              <div className="mob-overlay" onClick={() => setCloseModalClient(null)} style={{ position: 'fixed', inset: 0, zIndex: 1003 }} />
-              <div className="mob-sheet" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1004 }}>
-                <div className="mob-sheet__nav">
-                  <button className="mob-sheet__cancel" onClick={() => setCloseModalClient(null)}>Cancel</button>
-                  <span className="mob-sheet__title">Close Client</span>
-                  <div style={{ minWidth: 50 }} />
+          {/* Close Client Sheet (Portaled above Nova) */}
+          {closeModalClient && createPortal(
+            <div onClick={() => setCloseModalClient(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '500px', background: '#FFFFFF', borderRadius: '24px 24px 0 0', overflow: 'hidden' }}>
+                <div style={{ padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Close Client</span>
+                  <button type="button" onClick={() => setCloseModalClient(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
                 </div>
-                <div className="mob-sheet__body" style={{ padding: '14px 16px 24px' }}>
+                <div style={{ padding: '14px 16px calc(30px + env(safe-area-inset-bottom))' }}>
                   <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', marginBottom: 6 }}>
                     Move "{closeModalClient.name}" to Closed Clients?
                   </div>
@@ -988,64 +998,84 @@ const ClientManagement = () => {
                   </button>
                 </div>
               </div>
-            </>
+            </div>,
+            document.body
           )}
 
-          {/* Modals reused */}
-          {isAssignPackageModalOpen && (
-            <>
-              <div className="mob-overlay" onClick={() => setIsAssignPackageModalOpen(false)} />
-              <div className="mob-sheet">
-                <div className="mob-sheet__nav">
-                  <button className="mob-sheet__cancel" onClick={() => setIsAssignPackageModalOpen(false)}>Cancel</button>
-                  <span className="mob-sheet__title">Import Package</span>
-                  <button className="mob-sheet__confirm" onClick={handleApplyPackageToClient} disabled={!selectedPackageToAssign}>Apply</button>
+          {/* Import Package Sheet (Portaled above Nova) */}
+          {isAssignPackageModalOpen && createPortal(
+            <div onClick={() => setIsAssignPackageModalOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '500px', background: '#F2F2F7', borderRadius: '24px 24px 0 0', overflow: 'hidden' }}>
+                <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Import Master Package</span>
+                  <button type="button" onClick={() => setIsAssignPackageModalOpen(false)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
                 </div>
-                <div className="mob-sheet__body">
-                  <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Select Package</p>
-                  <div className="mob-form-group" style={{ marginBottom:0 }}>
-                    <div className="mob-form-row">
-                      <select className="mob-form-select" value={selectedPackageToAssign||''} onChange={e => setSelectedPackageToAssign(e.target.value)}>
-                        <option value="">— Choose —</option>
-                        {packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </div>
+                <div style={{ padding: '14px 16px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid #E2E8F0' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>Select Package</div>
+                    <select value={selectedPackageToAssign || ''} onChange={e => setSelectedPackageToAssign(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14.5px', fontWeight: 700 }}>
+                      <option value="">— Choose Master Package —</option>
+                      {packages.map(p => <option key={p.id} value={p.id}>{p.name} ({p.services?.length || 0} services)</option>)}
+                    </select>
                   </div>
-                  <div className="mob-spacer-lg" />
+                  <button
+                    type="button"
+                    onClick={handleApplyPackageToClient}
+                    disabled={loading || !selectedPackageToAssign}
+                    style={{ width: '100%', padding: '14px', borderRadius: '13px', border: 'none', background: !selectedPackageToAssign ? '#94A3B8' : '#0066CC', color: '#FFFFFF', fontSize: '15px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    {loading ? 'Applying...' : 'Apply Package to Client'}
+                  </button>
                 </div>
               </div>
-            </>
+            </div>,
+            document.body
           )}
-          {isClientModalOpen && (
-            <>
-              <div className="mob-overlay" onClick={() => setIsClientModalOpen(false)} />
-              <div className="mob-sheet">
-                <div className="mob-sheet__nav">
-                  <button className="mob-sheet__cancel" onClick={() => setIsClientModalOpen(false)}>Cancel</button>
-                  <span className="mob-sheet__title">{editingClientId?'Edit Client':'New Client'}</span>
-                  <button className="mob-sheet__confirm" onClick={handleSaveClient} disabled={loading}>{loading?'…':'Save'}</button>
+
+          {/* Edit Client Sheet (Portaled above Nova) */}
+          {isClientModalOpen && createPortal(
+            <div onClick={() => setIsClientModalOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+              <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '520px', maxHeight: '88dvh', background: '#F2F2F7', borderRadius: '24px 24px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+                  <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{editingClientId ? 'Edit Client' : 'New Client'}</span>
+                  <button type="button" onClick={() => setIsClientModalOpen(false)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
                 </div>
-                <div className="mob-sheet__body">
-                  <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Client Info</p>
-                  <div className="mob-form-group">
-                    {[['name','Name *'],['email','Email'],['phone','Phone'],['website','Website']].map(([field,label]) => (
-                      <div key={field} className="mob-form-row" style={{ padding:'12px 16px' }}>
-                        <input className="mob-form-input" placeholder={label} value={clientForm[field]||''} onChange={e => setClientForm({...clientForm,[field]:e.target.value})}
-                          style={{ border:'none', outline:'none', background:'transparent', fontSize:17, flex:1 }} />
+                <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', border: '1px solid #E2E8F0' }}>
+                    {[['name', 'Company / Client Name *'], ['phone', 'Phone Number'], ['email', 'Email Address'], ['website', 'Website / Facebook Page']].map(([field, label]) => (
+                      <div key={field}>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>{label}</div>
+                        <input
+                          type="text"
+                          placeholder={label}
+                          value={clientForm[field] || ''}
+                          onChange={e => setClientForm({ ...clientForm, [field]: e.target.value })}
+                          style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14.5px', fontWeight: 600 }}
+                        />
                       </div>
                     ))}
-                    <div className="mob-form-row" style={{ borderBottom:'none' }}>
-                      <span className="mob-form-label">Start Date</span>
-                      <input type="date" className="mob-form-select" value={clientForm.startDate||''} onChange={e => setClientForm({...clientForm,startDate:e.target.value})} />
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Start Date</div>
+                      <input
+                        type="date"
+                        value={clientForm.startDate || ''}
+                        onChange={e => setClientForm({ ...clientForm, startDate: e.target.value })}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 600 }}
+                      />
                     </div>
                   </div>
-                  <div className="mob-spacer-lg" />
-                </div>
-                <div className="mob-sheet__footer">
-                  <button className="mob-btn mob-btn--blue" onClick={handleSaveClient} disabled={loading}>{loading?'Saving…':'Save Client'}</button>
+                  <button
+                    type="button"
+                    onClick={handleSaveClient}
+                    disabled={loading || !String(clientForm.name || '').trim()}
+                    style={{ width: '100%', padding: '14px', borderRadius: '13px', border: 'none', background: !String(clientForm.name || '').trim() ? '#94A3B8' : '#0066CC', color: '#FFFFFF', fontSize: '15px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    {loading ? 'Saving…' : 'Save Client'}
+                  </button>
                 </div>
               </div>
-            </>
+            </div>,
+            document.body
           )}
 
           {isServiceModalOpen && createPortal(
@@ -1563,8 +1593,9 @@ const ClientManagement = () => {
               isOpen={!!clientToDelete}
               title="Delete Client"
               message={`Are you sure you want to delete "${clientToDelete?.name}"?`}
-              onConfirm={confirmDeleteClient}
+              onConfirm={handleDeleteClient}
               onCancel={() => setClientToDelete(null)}
+              isDeleting={isDeletingClient}
             />
           )}
         </div>
@@ -1675,89 +1706,157 @@ const ClientManagement = () => {
 
 
 
-        {/* Add/Edit Client Sheet */}
-        {isClientModalOpen && (
-          <>
-            <div className="mob-overlay" onClick={() => setIsClientModalOpen(false)} />
-            <div className="mob-sheet">
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setIsClientModalOpen(false)}>Cancel</button>
-                <span className="mob-sheet__title">{editingClientId?'Edit Client':'New Client'}</span>
-                <button className="mob-sheet__confirm" onClick={handleSaveClient} disabled={loading}>{loading?'…':'Save'}</button>
+        {/* Add/Edit Client Sheet (Portaled above Nova) */}
+        {isClientModalOpen && createPortal(
+          <div onClick={() => setIsClientModalOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '520px', maxHeight: '88dvh', background: '#F2F2F7', borderRadius: '24px 24px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{editingClientId ? 'Edit Client' : 'New Client'}</span>
+                <button type="button" onClick={() => setIsClientModalOpen(false)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
               </div>
-              <div className="mob-sheet__body">
-                <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Client Info</p>
-                <div className="mob-form-group">
-                  {[['name','Company Name *'],['email','Email'],['phone','Phone'],['website','Website']].map(([field,label]) => (
-                    <div key={field} className="mob-form-row" style={{ padding:'12px 16px' }}>
-                      <input className="mob-form-input" placeholder={label} value={clientForm[field]||''} onChange={e => setClientForm({...clientForm,[field]:e.target.value})}
-                        style={{ border:'none', outline:'none', background:'transparent', fontSize:17, flex:1 }} />
+              <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', border: '1px solid #E2E8F0' }}>
+                  {[['name', 'Company / Client Name *'], ['phone', 'Phone Number'], ['email', 'Email Address'], ['website', 'Website / Facebook Page']].map(([field, label]) => (
+                    <div key={field}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>{label}</div>
+                      <input
+                        type="text"
+                        placeholder={label}
+                        value={clientForm[field] || ''}
+                        onChange={e => setClientForm({ ...clientForm, [field]: e.target.value })}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14.5px', fontWeight: 600 }}
+                      />
                     </div>
                   ))}
-                  <div className="mob-form-row" style={{ borderBottom:'none' }}>
-                    <span className="mob-form-label">Start Date</span>
-                    <input type="date" className="mob-form-select" value={clientForm.startDate||''} onChange={e => setClientForm({...clientForm,startDate:e.target.value})} />
+                  <div>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Start Date</div>
+                    <input
+                      type="date"
+                      value={clientForm.startDate || ''}
+                      onChange={e => setClientForm({ ...clientForm, startDate: e.target.value })}
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 600 }}
+                    />
                   </div>
                 </div>
-                <div className="mob-spacer-lg" />
-              </div>
-              <div className="mob-sheet__footer">
-                <button className="mob-btn mob-btn--blue" onClick={handleSaveClient} disabled={loading || !clientForm.name}>{loading?'Saving…':'Create Client'}</button>
+                <button
+                  type="button"
+                  onClick={handleSaveClient}
+                  disabled={loading || !String(clientForm.name || '').trim()}
+                  style={{ width: '100%', padding: '14px', borderRadius: '13px', border: 'none', background: !String(clientForm.name || '').trim() ? '#94A3B8' : '#0066CC', color: '#FFFFFF', fontSize: '15px', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  {loading ? 'Saving…' : editingClientId ? 'Save Client' : 'Create Client'}
+                </button>
               </div>
             </div>
-          </>
+          </div>,
+          document.body
         )}
 
-        {isPackageModalOpen && (
-          <>
-            <div className="mob-overlay" onClick={() => setIsPackageModalOpen(false)} />
-            <div className="mob-sheet">
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setIsPackageModalOpen(false)}>Cancel</button>
-                <span className="mob-sheet__title">{editingPackageId ? 'Edit Package' : 'New Package'}</span>
-                <button className="mob-sheet__confirm" onClick={handleSavePackage} disabled={loading}>{loading?'…':'Save'}</button>
-              </div>
-              <div className="mob-sheet__body">
-                <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Package Details</p>
-                <div className="mob-form-group">
-                  <div className="mob-form-row" style={{ padding:'12px 16px', borderBottom: 'none' }}>
-                    <input className="mob-form-input" placeholder="Package Name *" required value={packageForm.name||''} onChange={e => setPackageForm({...packageForm, name: e.target.value})} style={{ border:'none', outline:'none', background:'transparent', fontSize:17, flex:1 }} />
+        {/* Create / Edit Master Package Sheet (Portaled, Zero Squish, Modernized!) */}
+        {isPackageModalOpen && createPortal(
+          <div onClick={() => setIsPackageModalOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '540px', maxHeight: '90dvh', background: '#F2F2F7', borderRadius: '24px 24px 0 0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ background: '#FFFFFF', padding: '10px 16px 12px', borderBottom: '0.5px solid #E2E8F0', flexShrink: 0 }}>
+                <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>{editingPackageId ? 'Edit Master Package' : 'New Master Package'}</div>
+                    <div style={{ fontSize: '12px', color: '#64748B' }}>Reusable bundle of monthly or one-time services</div>
                   </div>
+                  <button type="button" onClick={() => setIsPackageModalOpen(false)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><X size={16} /></button>
+                </div>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '13px', border: '1px solid #E2E8F0' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '5px' }}>Package Name *</div>
+                  <input
+                    type="text"
+                    placeholder="e.g. Growth Retainer, Gold Social Pack..."
+                    value={packageForm.name || ''}
+                    onChange={e => setPackageForm({ ...packageForm, name: e.target.value })}
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: '10px', border: '1.5px solid #CBD5E1', background: '#F8FAFC', fontSize: '15px', fontWeight: 700 }}
+                  />
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 16, paddingLeft: 16, paddingRight: 16 }}>
-                  <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Included Services</p>
-                  <button onClick={() => setPackageForm({...packageForm, services: [...packageForm.services, {name:'', quantity:1, prioritySeq:1}]})} style={{ color: '#007AFF', background: 'none', border: 'none', fontWeight: 600, fontSize: 14 }}>+ Add</button>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 2px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Included Services ({packageForm.services.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setPackageForm({ ...packageForm, services: [...packageForm.services, { name: '', quantity: 1, cadence: 'monthly', prioritySeq: packageForm.services.length + 1 }] })}
+                    style={{ padding: '5px 10px', borderRadius: '8px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    + Add Service
+                  </button>
                 </div>
-                <div className="mob-form-group">
-                  {packageForm.services.map((svc, idx) => (
-                    <div key={idx} className="mob-form-row" style={{ display: 'flex', gap: 8, padding: '8px 16px', alignItems: 'center', borderBottom: idx < packageForm.services.length - 1 ? '1px solid #E5E5EA' : 'none' }}>
-                      <input className="mob-form-input" placeholder="Service Name" value={svc.name} onChange={e => { const newSvc = [...packageForm.services]; newSvc[idx].name = e.target.value; setPackageForm({...packageForm, services: newSvc}); }} style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 16 }} />
-                      <input type="number" className="mob-form-input" placeholder="Qty" value={svc.quantity} onChange={e => { const newSvc = [...packageForm.services]; newSvc[idx].quantity = parseInt(e.target.value) || 1; setPackageForm({...packageForm, services: newSvc}); }} style={{ width: 40, border: 'none', outline: 'none', background: 'transparent', textAlign: 'center', fontSize: 16 }} />
-                      <button onClick={() => setPackageForm({...packageForm, services: packageForm.services.filter((_, i) => i !== idx)})} style={{ color: '#FF3B30', background: 'none', border: 'none', padding: 4 }}><X size={18}/></button>
+
+                {packageForm.services.map((svc, idx) => {
+                  const qtyNum = Math.max(1, parseInt(svc.quantity, 10) || 1);
+                  const updateRow = (patch) => {
+                    const next = packageForm.services.map((item, i) => (i === idx ? { ...item, ...patch } : item));
+                    setPackageForm({ ...packageForm, services: next });
+                  };
+                  return (
+                    <div key={idx} style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          placeholder="Service name (e.g. Graphics, Reels, SEO)..."
+                          value={svc.name || ''}
+                          onChange={e => updateRow({ name: e.target.value })}
+                          style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '10px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 700 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPackageForm({ ...packageForm, services: packageForm.services.filter((_, i) => i !== idx) })}
+                          style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '9px', padding: '9px', cursor: 'pointer', display: 'flex' }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+
+                      {agencyServices.length > 0 && (
+                        <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', scrollbarWidth: 'none' }}>
+                          {agencyServices.slice(0, 12).map((ag) => (
+                            <button
+                              key={ag.key}
+                              type="button"
+                              onClick={() => updateRow({ name: ag.name })}
+                              style={{ flexShrink: 0, padding: '4px 9px', borderRadius: '999px', border: '1px solid #E2E8F0', background: String(svc.name || '').trim().toLowerCase() === ag.key ? '#0066CC' : '#F8FAFC', color: String(svc.name || '').trim().toLowerCase() === ag.key ? '#FFFFFF' : '#334155', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              {ag.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #CBD5E1', borderRadius: '10px', background: '#F8FAFC', overflow: 'hidden', height: '38px' }}>
+                          <button type="button" onClick={() => updateRow({ quantity: Math.max(1, qtyNum - 1) })} style={{ width: '34px', height: '100%', border: 'none', background: '#FFFFFF', fontSize: '17px', fontWeight: 800, cursor: 'pointer' }}>−</button>
+                          <input type="number" min="1" value={svc.quantity} onChange={e => updateRow({ quantity: parseInt(e.target.value, 10) || 1 })} style={{ flex: 1, minWidth: 0, width: '100%', height: '100%', border: 'none', background: 'transparent', textAlign: 'center', fontSize: '14px', fontWeight: 800, outline: 'none' }} />
+                          <button type="button" onClick={() => updateRow({ quantity: qtyNum + 1 })} style={{ width: '34px', height: '100%', border: 'none', background: '#FFFFFF', color: '#0066CC', fontSize: '17px', fontWeight: 800, cursor: 'pointer' }}>+</button>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#F1F5F9', padding: '3px', borderRadius: '10px', height: '38px', boxSizing: 'border-box' }}>
+                          <button type="button" onClick={() => updateRow({ cadence: 'monthly' })} style={{ borderRadius: '7px', border: 'none', background: (svc.cadence || 'monthly') === 'monthly' ? '#FFFFFF' : 'transparent', color: (svc.cadence || 'monthly') === 'monthly' ? '#0066CC' : '#64748B', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer' }}>Monthly</button>
+                          <button type="button" onClick={() => updateRow({ cadence: 'one_time' })} style={{ borderRadius: '7px', border: 'none', background: svc.cadence === 'one_time' ? '#FFFFFF' : 'transparent', color: svc.cadence === 'one_time' ? '#0066CC' : '#64748B', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer' }}>One-Time</button>
+                        </div>
+                      </div>
                     </div>
-                  ))}
-                  {packageForm.services.length === 0 && <div style={{ padding: 16, color: '#8E8E93', fontSize: 14, textAlign: 'center' }}>No services added</div>}
-                </div>
+                  );
+                })}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 16, paddingLeft: 16, paddingRight: 16 }}>
-                  <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Included Tasks</p>
-                  <button onClick={() => setPackageForm({...packageForm, workflows: [...packageForm.workflows, {taskName:''}]})} style={{ color: '#007AFF', background: 'none', border: 'none', fontWeight: 600, fontSize: 14 }}>+ Add</button>
-                </div>
-                <div className="mob-form-group">
-                  {packageForm.workflows.map((wf, idx) => (
-                    <div key={idx} className="mob-form-row" style={{ display: 'flex', gap: 8, padding: '8px 16px', alignItems: 'center', borderBottom: idx < packageForm.workflows.length - 1 ? '1px solid #E5E5EA' : 'none' }}>
-                      <input className="mob-form-input" placeholder="Task description" value={wf.taskName} onChange={e => { const newWf = [...packageForm.workflows]; newWf[idx].taskName = e.target.value; setPackageForm({...packageForm, workflows: newWf}); }} style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 16 }} />
-                      <button onClick={() => setPackageForm({...packageForm, workflows: packageForm.workflows.filter((_, i) => i !== idx)})} style={{ color: '#FF3B30', background: 'none', border: 'none', padding: 4 }}><X size={18}/></button>
-                    </div>
-                  ))}
-                  {packageForm.workflows.length === 0 && <div style={{ padding: 16, color: '#8E8E93', fontSize: 14, textAlign: 'center' }}>No tasks added</div>}
-                </div>
-
-                <div className="mob-spacer-lg" />
+                <button
+                  type="button"
+                  disabled={loading || !String(packageForm.name || '').trim()}
+                  onClick={handleSavePackage}
+                  style={{ width: '100%', padding: '14px', borderRadius: '13px', border: 'none', background: !String(packageForm.name || '').trim() ? '#94A3B8' : '#0066CC', color: '#FFFFFF', fontSize: '15px', fontWeight: 800, cursor: 'pointer', marginTop: '4px' }}
+                >
+                  {loading ? 'Saving...' : editingPackageId ? 'Save Package Changes' : 'Create Master Package'}
+                </button>
               </div>
             </div>
-          </>
+          </div>,
+          document.body
         )}
 
         {/* Delete confirm */}

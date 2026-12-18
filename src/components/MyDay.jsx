@@ -443,10 +443,17 @@ const MyDay = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); openDetail(task); }}
-              style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+              onClick={(e) => { e.stopPropagation(); handleSubmitResponse(task); }}
+              style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
             >
-              <CheckCircle size={14} /> Open &amp; Submit Work
+              <CheckCircle size={14} /> Mark Done
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); openDetail(task); }}
+              style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+            >
+              + Link / Open
             </button>
             {!dl.hasDeadline && (
               <button

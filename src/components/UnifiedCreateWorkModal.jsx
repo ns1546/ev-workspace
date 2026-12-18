@@ -63,9 +63,10 @@ export default function UnifiedCreateWorkModal() {
   const [title, setTitle] = useState('');
   const [autoFilledTitle, setAutoFilledTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [duePreset, setDuePreset] = useState('today'); // 'today' | 'tomorrow' | '3days' | 'flexible' | 'custom'
-  const [dueDate, setDueDate] = useState(() => toDateStr(new Date()));
+  const [duePreset, setDuePreset] = useState('flexible'); // 'today' | 'tomorrow' | '3days' | 'flexible' | 'custom'
+  const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState('Medium');
+  const [isExtraWork, setIsExtraWork] = useState(true);
 
   // Single task assignee
   const [assigneeId, setAssigneeId] = useState('');
@@ -128,9 +129,10 @@ export default function UnifiedCreateWorkModal() {
       setServiceSearch('');
       setShowAllServices(false);
       setPriority('Medium');
+      setIsExtraWork(true);
       if (detail.mode === 'steps') {
-        setDuePreset('3days');
-        setDueDate(addDaysStr(3));
+        setDuePreset('flexible');
+        setDueDate('');
         const clientSvcs = nextClientId ? clientServicesMap[nextClientId] || [] : [];
         const initialSvc =
           detail.serviceName ||
@@ -273,7 +275,7 @@ export default function UnifiedCreateWorkModal() {
             : `Created "${cleanTitle}" in Unassigned Tasks`
         );
       } else {
-        const pubDate = dueDate || addDaysStr(2);
+        const pubDate = duePreset === 'flexible' ? '' : (dueDate || '');
         const stageOwners = {};
         const customStages = steps.map((s, idx) => {
           const key = s.key || `stage_${idx + 1}`;
@@ -293,9 +295,10 @@ export default function UnifiedCreateWorkModal() {
           serviceName: selectedServiceName || cleanTitle,
           templateId,
           customStages,
-          cycle: pubDate.slice(0, 7) || formatCycle(new Date()),
+          cycle: pubDate ? pubDate.slice(0, 7) : formatCycle(new Date()),
           publishDate: pubDate,
-          isAddOn: true,
+          description: notes.trim(),
+          isAddOn: isExtraWork,
           stageOwners,
           createdBy: currentUser?.uid || null,
         });
@@ -454,9 +457,9 @@ export default function UnifiedCreateWorkModal() {
                     type="button"
                     onClick={() => {
                       setWorkMode('steps');
-                      if (!dueDate) {
-                        setDuePreset('3days');
-                        setDueDate(addDaysStr(3));
+                      if (duePreset === 'today') {
+                        setDuePreset('flexible');
+                        setDueDate('');
                       }
                       if (!selectedServiceName && orderedServiceOptions.length > 0) {
                         selectServiceForSteps(orderedServiceOptions[0].name, clientId);
@@ -719,23 +722,39 @@ export default function UnifiedCreateWorkModal() {
                       background: '#F8FAFC',
                     }}
                   />
-                  {workMode === 'single' && (
-                    <div style={{ marginTop: '8px' }}>
-                      <AutoGrowTextarea
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Optional extra instructions, reference link, or details..."
-                        minRows={1}
-                        maxHeight={110}
-                        style={{
-                          width: '100%',
-                          border: '1px solid #E2E8F0',
-                          borderRadius: '10px',
-                          padding: '8px 12px',
-                          fontSize: '13px',
-                          background: '#FFFFFF',
-                        }}
-                      />
+                  <div style={{ marginTop: '8px' }}>
+                    <AutoGrowTextarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Optional extra instructions, reference link, or client brief..."
+                      minRows={1}
+                      maxHeight={110}
+                      style={{
+                        width: '100%',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        fontSize: '13px',
+                        background: '#FFFFFF',
+                      }}
+                    />
+                  </div>
+                  {workMode === 'steps' && (
+                    <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F1F5F9', padding: '4px', borderRadius: '10px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setIsExtraWork(false)}
+                        style={{ padding: '6px', borderRadius: '7px', border: 'none', background: !isExtraWork ? '#FFFFFF' : 'transparent', color: !isExtraWork ? '#0066CC' : '#64748B', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        📦 Package Work
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsExtraWork(true)}
+                        style={{ padding: '6px', borderRadius: '7px', border: 'none', background: isExtraWork ? '#FFFFFF' : 'transparent', color: isExtraWork ? '#EA580C' : '#64748B', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        ⚡ Extra / Add-On
+                      </button>
                     </div>
                   )}
                 </div>
@@ -929,10 +948,10 @@ export default function UnifiedCreateWorkModal() {
 
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                     {[
+                      { id: 'flexible', label: 'Flexible' },
                       { id: 'today', label: 'Today' },
                       { id: 'tomorrow', label: 'Tomorrow' },
                       { id: '3days', label: 'In 3 Days' },
-                      ...(workMode === 'single' ? [{ id: 'flexible', label: 'No Deadline' }] : []),
                     ].map((d) => {
                       const active = duePreset === d.id;
                       return (

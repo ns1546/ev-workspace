@@ -9,10 +9,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Edit3,
   ExternalLink,
   FastForward,
   Filter,
   Link2,
+  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -29,8 +31,8 @@ import {
   deleteDeliverable,
   performStageAction,
   reassignDeliverableStage,
-  renameDeliverable,
   rewindDeliverableToStage,
+  updateDeliverableDetails,
   updateStageDueDate,
 } from './deliveryActions';
 import DelayReportSheet from './DelayReportSheet';
@@ -97,8 +99,17 @@ export default function UnifiedWorkStream({
   const [workLinkInput, setWorkLinkInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [redoInput, setRedoInput] = useState('');
-  const [titleDraft, setTitleDraft] = useState('');
-  const [editingTitle, setEditingTitle] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [editDraft, setEditDraft] = useState({
+    title: '',
+    description: '',
+    clientId: '',
+    assigneeId: '',
+    dueDate: '',
+    priority: 'Medium',
+    isAddOn: false,
+  });
+  const [newStageLabel, setNewStageLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [delayTarget, setDelayTarget] = useState(null);
   const [touchStartY, setTouchStartY] = useState(null);
@@ -351,13 +362,160 @@ export default function UnifiedWorkStream({
     return allWorkItems.find((x) => x.kind === activeItem.kind && x.id === activeItem.id) || null;
   }, [activeItem, allWorkItems]);
 
-  const openItemDetail = (item) => {
+  const openItemDetail = (item, startEditing = false) => {
     setActiveItem({ kind: item.kind, id: item.id });
     setWorkLinkInput(item.workLink || '');
     setNotesInput(item.notes || '');
     setRedoInput('');
-    setTitleDraft(item.title || '');
-    setEditingTitle(false);
+    setNewStageLabel('');
+    setEditDraft({
+      title: item.title || '',
+      description: item.raw?.description || item.raw?.details || '',
+      clientId: item.clientId || '',
+      assigneeId: item.assigneeId || '',
+      dueDate: item.dueDate || '',
+      priority: item.priority || 'Medium',
+      isAddOn: item.badgeType === 'extra',
+    });
+    setEditingDetails(Boolean(startEditing));
+  };
+
+  const handleQuickDoneCard = async (e, item) => {
+    e.stopPropagation();
+    if (submitting || item.isDone) return;
+    setSubmitting(true);
+    try {
+      const now = Date.now();
+      if (item.kind === 'task') {
+        const t = item.raw;
+        const submittedLate = Boolean(t.dueDate && todayStr > t.dueDate);
+        await updateDoc(doc(db, 'tasks', t.id), {
+          status: 'Done',
+          submittedLate,
+          completedAt: now,
+          submittedAt: now,
+          reopenReason: '',
+        });
+        sendNotification?.({
+          title: 'Work Completed',
+          body: `${userData?.name || 'Teammate'} finished: ${item.title}`,
+          module: 'evoboard',
+          targetUid: 'admin',
+          type: 'success',
+        });
+        logActivity?.({ action: 'SUBMIT_TASK', module: 'evoboard', detail: `Completed: ${item.title}` });
+        onToast?.('Marked Done!');
+      } else if (item.activeStage) {
+        const action = item.isPendingVerify
+          ? 'verify_approve'
+          : item.activeStage.needsVerify && !canSeeAllTasks
+          ? 'submit_for_verify'
+          : 'done';
+        await performStageAction({
+          deliverable: item.raw,
+          stageKey: item.activeStage.key,
+          action,
+          byUid: currentUser?.uid,
+          byName: userData?.name || 'Team',
+          sendNotification,
+        });
+        onToast?.(
+          action === 'verify_approve'
+            ? 'Approved → Next step!'
+            : action === 'submit_for_verify'
+            ? 'Sent for Admin approval!'
+            : `"${item.activeStage.label}" Done → Next step!`
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveDetailsEdit = async () => {
+    if (!liveActiveItem || !editDraft.title.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const cleanTitle = editDraft.title.trim();
+      const chosenClient = editDraft.clientId ? clientMap[editDraft.clientId] : null;
+      if (liveActiveItem.kind === 'task') {
+        await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+          taskName: cleanTitle,
+          customName: cleanTitle,
+          description: editDraft.description.trim(),
+          details: editDraft.description.trim(),
+          clientId: editDraft.clientId || null,
+          clientName: chosenClient?.name || null,
+          assigneeId: editDraft.assigneeId || null,
+          status: liveActiveItem.isDone
+            ? liveActiveItem.raw.status
+            : editDraft.assigneeId
+            ? 'Pending'
+            : 'To Do',
+          dueDate: editDraft.dueDate || '',
+          priority: editDraft.priority || 'Medium',
+          updatedAt: Date.now(),
+        });
+      } else {
+        await updateDeliverableDetails(liveActiveItem.raw, {
+          title: cleanTitle,
+          description: editDraft.description.trim(),
+          clientId: editDraft.clientId || null,
+          clientName: chosenClient?.name || 'Internal / Office',
+          isAddOn: Boolean(editDraft.isAddOn),
+          publishDate: editDraft.dueDate || '',
+        });
+      }
+      setEditingDetails(false);
+      onToast?.('Work details saved!');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddStageToDeliverable = async () => {
+    const label = newStageLabel.trim();
+    if (!label || !liveActiveItem || liveActiveItem.kind !== 'deliverable') return;
+    const nextStages = [
+      ...(liveActiveItem.stages || []),
+      {
+        key: `stage_${Date.now().toString(36)}`,
+        label,
+        durationDays: 1,
+        dueDate: '',
+        ownerId: null,
+        needsVerify: false,
+        status: liveActiveItem.isDone ? 'active' : 'pending',
+        workLink: '',
+        notes: '',
+      },
+    ];
+    await updateDeliverableDetails(liveActiveItem.raw, {
+      stages: nextStages,
+      ...(liveActiveItem.isDone ? { status: 'in_progress', currentStage: nextStages[nextStages.length - 1].key } : {}),
+    });
+    setNewStageLabel('');
+    onToast?.(`Added step "${label}"`);
+  };
+
+  const handleRemoveStageFromDeliverable = async (stageKey) => {
+    if (!liveActiveItem || liveActiveItem.kind !== 'deliverable') return;
+    const currentStages = liveActiveItem.stages || [];
+    if (currentStages.length <= 1) return;
+    const nextStages = currentStages.filter((s) => s.key !== stageKey);
+    let nextCurrent = liveActiveItem.raw.currentStage;
+    if (nextCurrent === stageKey) {
+      const nextOpen = nextStages.find((s) => s.status !== 'done' && s.status !== 'skipped');
+      nextCurrent = nextOpen ? nextOpen.key : nextStages[nextStages.length - 1].key;
+      if (nextOpen && nextOpen.status === 'pending') {
+        nextOpen.status = 'active';
+      }
+    }
+    await updateDeliverableDetails(liveActiveItem.raw, {
+      stages: nextStages,
+      currentStage: nextCurrent,
+    });
+    onToast?.('Step removed');
   };
 
   const handlePrimarySubmit = async () => {
@@ -484,21 +642,6 @@ export default function UnifiedWorkStream({
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleSaveRename = async () => {
-    if (!liveActiveItem || !titleDraft.trim()) return;
-    const clean = titleDraft.trim();
-    if (liveActiveItem.kind === 'task') {
-      await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
-        customName: clean,
-        taskName: clean,
-      });
-    } else {
-      await renameDeliverable(liveActiveItem.raw, clean);
-    }
-    setEditingTitle(false);
-    onToast?.('Title updated');
   };
 
   const handleDeleteItem = async () => {
@@ -863,30 +1006,45 @@ export default function UnifiedWorkStream({
                           </button>
                         )}
                         {!item.isDone ? (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
-                            style={{
-                              padding: '6px 12px',
-                              borderRadius: '9px',
-                              border: 'none',
-                              background: item.isPendingVerify ? '#7C3AED' : '#0066CC',
-                              color: '#FFFFFF',
-                              fontSize: '12px',
-                              fontWeight: 800,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <CheckCircle2 size={13} />
-                            {item.isPendingVerify
-                              ? 'Review'
-                              : item.kind === 'deliverable'
-                              ? 'Submit Step'
-                              : 'Submit'}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={(e) => handleQuickDoneCard(e, item)}
+                              style={{
+                                padding: '6px 11px',
+                                borderRadius: '9px',
+                                border: 'none',
+                                background: item.isPendingVerify ? '#7C3AED' : '#059669',
+                                color: '#FFFFFF',
+                                fontSize: '12px',
+                                fontWeight: 800,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Check size={13} />
+                              {item.isPendingVerify ? 'Approve' : 'Done'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '9px',
+                                border: '1px solid #CBD5E1',
+                                background: '#FFFFFF',
+                                color: '#334155',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Open
+                            </button>
+                          </>
                         ) : (
                           <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                             Open <ChevronRight size={14} />
@@ -993,7 +1151,7 @@ export default function UnifiedWorkStream({
                         );
                       })()}
                       {(() => {
-                        const d = getDuePill(liveActiveItem.dueDate, liveActiveItem.isDone, todayStr);
+                        const d = getDuePill(liveActiveItem.dueDate, liveActiveItem.isDone, todayStr, liveActiveItem.isUnassigned);
                         return (
                           <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: d.bg, color: d.color }}>
                             {d.label}
@@ -1001,35 +1159,303 @@ export default function UnifiedWorkStream({
                         );
                       })()}
                     </div>
-                    {editingTitle ? (
-                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                        <input
-                          type="text"
-                          value={titleDraft}
-                          onChange={(e) => setTitleDraft(e.target.value)}
-                          style={{ flex: 1, padding: '6px 9px', borderRadius: '8px', border: '1.5px solid #0066CC', fontSize: '15px', fontWeight: 700 }}
-                        />
-                        <button type="button" onClick={handleSaveRename} style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>
-                          Save
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        onClick={() => canSeeAllTasks && setEditingTitle(true)}
-                        style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25, cursor: canSeeAllTasks ? 'pointer' : 'default' }}
-                      >
-                        {liveActiveItem.title}
-                      </div>
-                    )}
+                    <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
+                      {liveActiveItem.title}
+                    </div>
                   </div>
-                  <button type="button" onClick={() => setActiveItem(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>
-                    <X size={16} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    {canSeeAllTasks && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editingDetails) {
+                            setEditDraft({
+                              title: liveActiveItem.title || '',
+                              description: liveActiveItem.raw?.description || liveActiveItem.raw?.details || '',
+                              clientId: liveActiveItem.clientId || '',
+                              assigneeId: liveActiveItem.assigneeId || '',
+                              dueDate: liveActiveItem.dueDate || '',
+                              priority: liveActiveItem.priority || 'Medium',
+                              isAddOn: liveActiveItem.badgeType === 'extra',
+                            });
+                          }
+                          setEditingDetails((v) => !v);
+                        }}
+                        style={{
+                          height: 32,
+                          padding: '0 10px',
+                          borderRadius: '999px',
+                          border: editingDetails ? '1.5px solid #0066CC' : 'none',
+                          background: editingDetails ? '#EFF6FF' : '#F1F5F9',
+                          color: editingDetails ? '#0066CC' : '#334155',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Edit3 size={13} /> {editingDetails ? 'Done Edit' : 'Edit'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setActiveItem(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                      <X size={16} />
+                    </button>
+                  </div>
                 </div>
               </div>
 
               {/* Scrollable Body */}
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* FULL ADMIN EDIT PANEL (Title, Instructions, Client, Due Date, Priority/Type, Assignee) */}
+                {editingDetails && canSeeAllTasks && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '13px', border: '1.5px solid #93C5FD', display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 4px 14px rgba(0,102,204,0.08)' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC', textTransform: 'uppercase' }}>
+                      Edit Work Details
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Work Title</div>
+                      <input
+                        type="text"
+                        value={editDraft.title}
+                        onChange={(e) => setEditDraft((p) => ({ ...p, title: e.target.value }))}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14.5px', fontWeight: 700 }}
+                      />
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Instructions / Notes</div>
+                      <AutoGrowTextarea
+                        minHeight={54}
+                        maxHeight={140}
+                        value={editDraft.description}
+                        onChange={(e) => setEditDraft((p) => ({ ...p, description: e.target.value }))}
+                        placeholder="Add instructions or client requirements..."
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13.5px' }}
+                      />
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Client</div>
+                      <select
+                        value={editDraft.clientId}
+                        onChange={(e) => setEditDraft((p) => ({ ...p, clientId: e.target.value }))}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13.5px', fontWeight: 700 }}
+                      >
+                        <option value="">Internal / Office</option>
+                        {clients.filter((c) => c.status !== 'Closed').map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Due Date with 1-tap Today / Tomorrow / Flexible + Date Picker */}
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '5px' }}>
+                        {liveActiveItem.kind === 'deliverable' ? 'Target Delivery Date' : 'Due Date'}
+                      </div>
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        {[
+                          { label: 'Today', val: todayStr },
+                          {
+                            label: 'Tomorrow',
+                            val: (() => {
+                              const d = new Date();
+                              d.setDate(d.getDate() + 1);
+                              return toDateStr(d);
+                            })(),
+                          },
+                          { label: 'Flexible', val: '' },
+                        ].map((opt) => {
+                          const active = (editDraft.dueDate || '') === opt.val;
+                          return (
+                            <button
+                              key={opt.label}
+                              type="button"
+                              onClick={() => setEditDraft((p) => ({ ...p, dueDate: opt.val }))}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: '8px',
+                                border: active ? '1.5px solid #0066CC' : '1px solid #CBD5E1',
+                                background: active ? '#EFF6FF' : '#F8FAFC',
+                                color: active ? '#0066CC' : '#334155',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                        <input
+                          type="date"
+                          value={editDraft.dueDate || ''}
+                          onChange={(e) => setEditDraft((p) => ({ ...p, dueDate: e.target.value }))}
+                          style={{ flex: 1, minWidth: '128px', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '12.5px', fontWeight: 700 }}
+                        />
+                      </div>
+                    </div>
+
+                    {liveActiveItem.kind === 'task' ? (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px' }}>
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Assigned To</div>
+                          <select
+                            value={editDraft.assigneeId}
+                            onChange={(e) => setEditDraft((p) => ({ ...p, assigneeId: e.target.value }))}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '9px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13px', fontWeight: 700 }}
+                          >
+                            <option value="">Unassigned</option>
+                            {users.map((u) => (
+                              <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>Priority</div>
+                          <select
+                            value={editDraft.priority}
+                            onChange={(e) => setEditDraft((p) => ({ ...p, priority: e.target.value }))}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '9px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13px', fontWeight: 700 }}
+                          >
+                            <option value="High">High / Urgent</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Low">Low</option>
+                          </select>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginBottom: '5px' }}>Work Category</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F1F5F9', padding: '4px', borderRadius: '10px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setEditDraft((p) => ({ ...p, isAddOn: false }))}
+                            style={{ padding: '7px', borderRadius: '8px', border: 'none', background: !editDraft.isAddOn ? '#FFFFFF' : 'transparent', color: !editDraft.isAddOn ? '#0066CC' : '#64748B', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            📦 Package
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditDraft((p) => ({ ...p, isAddOn: true }))}
+                            style={{ padding: '7px', borderRadius: '8px', border: 'none', background: editDraft.isAddOn ? '#FFFFFF' : 'transparent', color: editDraft.isAddOn ? '#EA580C' : '#64748B', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            ⚡ Extra Service
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '2px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDetails(false)}
+                        style={{ flex: 1, padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#475569', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting || !editDraft.title.trim()}
+                        onClick={handleSaveDetailsEdit}
+                        style={{ flex: 1.5, padding: '10px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '13.5px', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        {submitting ? 'Saving...' : 'Save Changes'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* UNIFIED SUBMIT WORK BOX (Right at the top when not editing!) */}
+                {!editingDetails && !liveActiveItem.isDone && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                        {liveActiveItem.kind === 'deliverable'
+                          ? `Complete Step: "${liveActiveItem.activeStage?.label || ''}"`
+                          : 'Complete & Submit Work'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openWorkLink('https://drive.google.com')}
+                        style={{ padding: '4px 9px', borderRadius: '8px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={11} /> Open Drive
+                      </button>
+                    </div>
+                    <input
+                      type="url"
+                      value={workLinkInput}
+                      onChange={(e) => setWorkLinkInput(e.target.value)}
+                      placeholder="Paste Google Drive or deliverable link (optional)..."
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px' }}
+                    />
+                    <AutoGrowTextarea
+                      minHeight={46}
+                      maxHeight={120}
+                      value={notesInput}
+                      onChange={(e) => setNotesInput(e.target.value)}
+                      placeholder="Short note (optional)..."
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: '13.5px' }}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handlePrimarySubmit}
+                      style={{
+                        width: '100%',
+                        padding: '13px',
+                        borderRadius: '12px',
+                        border: 'none',
+                        background: liveActiveItem.isPendingVerify ? '#7C3AED' : '#059669',
+                        color: '#FFFFFF',
+                        fontSize: '14.5px',
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {liveActiveItem.isPendingVerify ? <ShieldCheck size={17} /> : <CheckCircle2 size={17} />}
+                      {submitting
+                        ? 'Saving...'
+                        : liveActiveItem.isPendingVerify
+                        ? 'Approve & Move to Next Step'
+                        : liveActiveItem.kind === 'deliverable'
+                        ? `Done "${liveActiveItem.activeStage?.label || 'Step'}" → Next`
+                        : 'Mark Done & Submit'}
+                    </button>
+
+                    {liveActiveItem.kind === 'deliverable' && liveActiveItem.activeStage && (
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setDelayTarget({ deliverable: liveActiveItem.raw, stageKey: liveActiveItem.activeStage.key })}
+                          style={{ flex: 1, padding: '8px', borderRadius: '10px', border: 'none', background: '#FFF7ED', color: '#EA580C', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                        >
+                          <AlertCircle size={13} /> Report Delay
+                        </button>
+                        {canSeeAllTasks && (
+                          <button
+                            type="button"
+                            onClick={handleSkipStage}
+                            disabled={submitting}
+                            style={{ flex: 1, padding: '8px', borderRadius: '10px', border: 'none', background: '#F1F5F9', color: '#475569', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                          >
+                            <FastForward size={13} /> Skip Step
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Existing Submitted Drive Link (1-tap open) */}
                 {liveActiveItem.workLink && (
                   <button
@@ -1042,15 +1468,15 @@ export default function UnifiedWorkStream({
                   </button>
                 )}
 
-                {/* Task Instructions (for 1-step tasks) */}
-                {liveActiveItem.kind === 'task' && liveActiveItem.raw?.description && (
+                {/* Work Instructions (for BOTH 1-step & step-by-step) */}
+                {!editingDetails && (liveActiveItem.raw?.description || liveActiveItem.raw?.details) && (
                   <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px 14px', border: '1px solid rgba(15,23,42,0.06)' }}>
                     <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Instructions</div>
-                    <MobileExpandableText text={liveActiveItem.raw.description} title="Instructions" maxLines={3} threshold={120} fontSize={14} color="#0F172A" />
+                    <MobileExpandableText text={liveActiveItem.raw.description || liveActiveItem.raw.details} title="Instructions" maxLines={3} threshold={120} fontSize={14} color="#0F172A" />
                   </div>
                 )}
 
-                {/* STEP-BY-STEP VISUAL TIMELINE (clean, 1-tap reassign or rewind!) */}
+                {/* STEP-BY-STEP VISUAL TIMELINE (Assign, Per-Stage Date, Clear Date, Add/Remove Step!) */}
                 {liveActiveItem.kind === 'deliverable' && (liveActiveItem.stages || []).length > 0 && (
                   <div style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
@@ -1091,9 +1517,20 @@ export default function UnifiedWorkStream({
                               </span>
                               <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{st.label}</span>
                             </div>
-                            <span style={{ fontSize: '11px', fontWeight: 700, color: isCur ? '#0066CC' : '#64748B', flexShrink: 0 }}>
-                              {st.status === 'skipped' ? 'Skipped' : isStDone ? 'Done' : st.dueDate || ''}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                              <span style={{ fontSize: '11px', fontWeight: 700, color: isCur ? '#0066CC' : '#64748B' }}>
+                                {st.status === 'skipped' ? 'Skipped' : isStDone ? 'Done' : st.dueDate || 'Flexible'}
+                              </span>
+                              {canSeeAllTasks && editingDetails && liveActiveItem.stages.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveStageFromDeliverable(st.key)}
+                                  style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '6px', padding: '3px', cursor: 'pointer', display: 'flex' }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '29px', flexWrap: 'wrap' }}>
@@ -1105,7 +1542,7 @@ export default function UnifiedWorkStream({
                                     await reassignDeliverableStage(liveActiveItem.raw, st.key, e.target.value, sendNotification);
                                     onToast?.('Teammate updated');
                                   }}
-                                  style={{ flex: 1, minWidth: '120px', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.ownerId ? '#0066CC' : '#64748B' }}
+                                  style={{ flex: 1, minWidth: '115px', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.ownerId ? '#0066CC' : '#64748B' }}
                                 >
                                   <option value="">Assign teammate...</option>
                                   {users.map((u) => (
@@ -1113,15 +1550,30 @@ export default function UnifiedWorkStream({
                                   ))}
                                 </select>
                                 {!isStDone && (
-                                  <input
-                                    type="date"
-                                    value={st.dueDate || ''}
-                                    onChange={async (e) => {
-                                      await updateStageDueDate(liveActiveItem.raw, st.key, e.target.value);
-                                      onToast?.(e.target.value ? `Step date set to ${e.target.value}` : 'Step date set to Flexible');
-                                    }}
-                                    style={{ width: '122px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, color: st.dueDate ? '#0F172A' : '#94A3B8' }}
-                                  />
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                    <input
+                                      type="date"
+                                      value={st.dueDate || ''}
+                                      onChange={async (e) => {
+                                        await updateStageDueDate(liveActiveItem.raw, st.key, e.target.value);
+                                        onToast?.(e.target.value ? `Step date set to ${e.target.value}` : 'Step date set to Flexible');
+                                      }}
+                                      style={{ width: '118px', padding: '5px 6px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, color: st.dueDate ? '#0F172A' : '#94A3B8' }}
+                                    />
+                                    {st.dueDate && (
+                                      <button
+                                        type="button"
+                                        title="Clear date (make Flexible)"
+                                        onClick={async () => {
+                                          await updateStageDueDate(liveActiveItem.raw, st.key, '');
+                                          onToast?.('Step date set to Flexible');
+                                        }}
+                                        style={{ width: 24, height: 24, borderRadius: '7px', border: 'none', background: '#F1F5F9', color: '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
+                                  </div>
                                 )}
                               </>
                             ) : (
@@ -1154,118 +1606,82 @@ export default function UnifiedWorkStream({
                         </div>
                       );
                     })}
-                  </div>
-                )}
 
-                {/* 1-Step Task Teammate Picker (Admin) */}
-                {liveActiveItem.kind === 'task' && canSeeAllTasks && (
-                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>Assigned Teammate</div>
-                    <select
-                      value={liveActiveItem.assigneeId || ''}
-                      onChange={async (e) => {
-                        const val = e.target.value;
-                        await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
-                          assigneeId: val || null,
-                          status: liveActiveItem.isDone ? liveActiveItem.raw.status : (val ? 'Pending' : 'To Do'),
-                        });
-                        onToast?.('Assignee updated');
-                      }}
-                      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 700 }}
-                    >
-                      <option value="">Unassigned</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {/* UNIFIED SUBMIT WORK BOX (Same for 1-Step & Step-by-Step!) */}
-                {!liveActiveItem.isDone && (
-                  <div style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '9px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
-                        {liveActiveItem.kind === 'deliverable'
-                          ? `Complete Step: "${liveActiveItem.activeStage?.label || ''}"`
-                          : 'Submit Completed Work'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openWorkLink('https://drive.google.com')}
-                        style={{ padding: '4px 9px', borderRadius: '8px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                      >
-                        <ExternalLink size={11} /> Open Drive
-                      </button>
-                    </div>
-                    <input
-                      type="url"
-                      value={workLinkInput}
-                      onChange={(e) => setWorkLinkInput(e.target.value)}
-                      placeholder="Paste Google Drive or deliverable link..."
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px' }}
-                    />
-                    <AutoGrowTextarea
-                      minHeight={52}
-                      maxHeight={130}
-                      value={notesInput}
-                      onChange={(e) => setNotesInput(e.target.value)}
-                      placeholder="Short note (optional)..."
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: '13.5px' }}
-                    />
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handlePrimarySubmit}
-                      style={{
-                        width: '100%',
-                        padding: '13px',
-                        borderRadius: '12px',
-                        border: 'none',
-                        background: liveActiveItem.isPendingVerify ? '#7C3AED' : '#059669',
-                        color: '#FFFFFF',
-                        fontSize: '14.5px',
-                        fontWeight: 800,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {liveActiveItem.isPendingVerify ? <ShieldCheck size={17} /> : <CheckCircle2 size={17} />}
-                      {submitting
-                        ? 'Saving...'
-                        : liveActiveItem.isPendingVerify
-                        ? 'Approve & Move to Next Step'
-                        : liveActiveItem.kind === 'deliverable'
-                        ? `Done "${liveActiveItem.activeStage?.label || 'Step'}" → Next`
-                        : 'Submit Work & Mark Done'}
-                    </button>
-
-                    {/* Quick Step Helpers: Delay & Skip (for Step-by-Step) */}
-                    {liveActiveItem.kind === 'deliverable' && liveActiveItem.activeStage && (
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                    {/* Add Step inline (Admin) */}
+                    {canSeeAllTasks && editingDetails && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '2px' }}>
+                        <input
+                          type="text"
+                          value={newStageLabel}
+                          onChange={(e) => setNewStageLabel(e.target.value)}
+                          placeholder="+ Add another step..."
+                          style={{ flex: 1, padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '12.5px' }}
+                        />
                         <button
                           type="button"
-                          onClick={() => setDelayTarget({ deliverable: liveActiveItem.raw, stageKey: liveActiveItem.activeStage.key })}
-                          style={{ flex: 1, padding: '9px', borderRadius: '10px', border: 'none', background: '#FFF7ED', color: '#EA580C', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                          onClick={handleAddStageToDeliverable}
+                          style={{ padding: '8px 12px', borderRadius: '9px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
                         >
-                          <AlertCircle size={13} /> Report Delay
+                          <Plus size={13} /> Add
                         </button>
-                        {canSeeAllTasks && (
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 1-Step Task Quick Assignee & Date Bar (when not in full edit mode) */}
+                {!editingDetails && liveActiveItem.kind === 'task' && canSeeAllTasks && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Teammate</div>
+                      <select
+                        value={liveActiveItem.assigneeId || ''}
+                        onChange={async (e) => {
+                          const val = e.target.value;
+                          await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+                            assigneeId: val || null,
+                            status: liveActiveItem.isDone ? liveActiveItem.raw.status : (val ? 'Pending' : 'To Do'),
+                          });
+                          onToast?.('Teammate updated');
+                        }}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '8px', borderRadius: '9px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '13px', fontWeight: 700 }}
+                      >
+                        <option value="">Unassigned</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Due Date</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <input
+                          type="date"
+                          value={liveActiveItem.dueDate || ''}
+                          onChange={async (e) => {
+                            await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+                              dueDate: e.target.value || '',
+                              updatedAt: Date.now(),
+                            });
+                            onToast?.(e.target.value ? `Due date set to ${e.target.value}` : 'Due date set to Flexible');
+                          }}
+                          style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '7px 6px', borderRadius: '9px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '12.5px', fontWeight: 700 }}
+                        />
+                        {liveActiveItem.dueDate && (
                           <button
                             type="button"
-                            onClick={handleSkipStage}
-                            disabled={submitting}
-                            style={{ flex: 1, padding: '9px', borderRadius: '10px', border: 'none', background: '#F1F5F9', color: '#475569', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                            title="Clear date"
+                            onClick={async () => {
+                              await updateDoc(doc(db, 'tasks', liveActiveItem.id), { dueDate: '', updatedAt: Date.now() });
+                              onToast?.('Due date set to Flexible');
+                            }}
+                            style={{ width: 26, height: 32, borderRadius: '8px', border: 'none', background: '#F1F5F9', color: '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
                           >
-                            <FastForward size={13} /> Skip Step
+                            <X size={13} />
                           </button>
                         )}
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
 

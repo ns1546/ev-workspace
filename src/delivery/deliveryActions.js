@@ -16,6 +16,7 @@ import {
   backScheduleStages,
   buildCycleDeliverables,
   computeRisk,
+  formatCycle,
   makeStageTaskId,
   replanAfterDelay,
   rewindToStage,
@@ -227,7 +228,8 @@ export async function createAddOnDeliverable({
   templateId,
   customStages = null,
   cycle,
-  publishDate,
+  publishDate = '',
+  description = '',
   isAddOn = true,
   stageOwners = {},
   offConfig,
@@ -240,11 +242,11 @@ export async function createAddOnDeliverable({
     templateId,
     customWorkflows: cfg.stageWorkflows,
   });
-  const pubDate = publishDate || toDateStr(new Date());
+  const pubDate = String(publishDate || '').trim();
   const stageDefs = Array.isArray(customStages) && customStages.length > 0 ? customStages : tpl.stages;
   const stages = backScheduleStages(pubDate, stageDefs, cfg, stageOwners);
   const now = Date.now();
-  const useCycle = cycle || pubDate.slice(0, 7);
+  const useCycle = cycle || (pubDate ? pubDate.slice(0, 7) : formatCycle(new Date()));
   const id = `addon_${safeClient.id.slice(0, 12)}_${useCycle}_${now}`;
 
   const docData = {
@@ -257,6 +259,7 @@ export async function createAddOnDeliverable({
     cycle: useCycle,
     seq: 1,
     title: title || serviceName || 'Extra Deliverable',
+    description: String(description || '').trim(),
     isAddOn: Boolean(isAddOn),
     cadence: 'one_time',
     publishDate: pubDate,
@@ -349,8 +352,8 @@ export async function performStageAction({
     } else if (nextStage?.ownerId && nextStage.ownerId !== byUid) {
       sendNotification({
         title: `Your Turn: ${deliverable.clientName}`,
-        body: `${doneStage?.label} finished for ${deliverable.title}. "${nextStage.label}" is due ${nextStage.dueDate}.`,
-        module: 'delivery',
+        body: `${doneStage?.label} finished for ${deliverable.title}. "${nextStage.label}"${nextStage.dueDate ? ` is due ${nextStage.dueDate}` : ' is ready now'}.`,
+        module: 'myday',
         targetUid: nextStage.ownerId,
         type: 'info',
       });
@@ -669,6 +672,88 @@ export async function reportStageDelay({
   }
 
   return { deliverable: finalDoc, newPublishDate, pushesPastMonth };
+}
+
+/**
+ * Update editable metadata on an existing deliverable (title, description, client, Package/Extra, stages).
+ */
+export async function updateDeliverableDetails(deliverable, patch = {}) {
+  if (!deliverable?.id) return null;
+  const now = Date.now();
+  const next = {
+    ...deliverable,
+    ...patch,
+    updatedAt: now,
+  };
+  next.risk = computeRisk(next, new Date());
+  const updatePayload = { updatedAt: now, risk: next.risk };
+  ['title', 'description', 'clientId', 'clientName', 'isAddOn', 'publishDate', 'stages', 'currentStage', 'status'].forEach((k) => {
+    if (patch[k] !== undefined) updatePayload[k] = patch[k];
+  });
+  await updateDoc(doc(db, 'deliverables', deliverable.id), updatePayload);
+  await syncActiveStageTask(next);
+  return next;
+}
+
+/**
+ * Sync existing untouched deliverables when Admin edits a client's service (name, Package/Extra, stages).
+ */
+export async function syncEditedServiceDeliverables(clientId, serviceId, updatedService, cycle) {
+  if (!clientId || !serviceId) return 0;
+  const useCycle = cycle || formatCycle(new Date());
+  const snap = await getDocs(
+    query(
+      collection(db, 'deliverables'),
+      where('clientId', '==', clientId),
+      where('cycle', '==', useCycle)
+    )
+  );
+  const batch = writeBatch(db);
+  let count = 0;
+  const now = Date.now();
+  snap.forEach((d) => {
+    const data = d.data();
+    if (data.serviceId !== serviceId || data.status === 'published') return;
+    const seq = data.seq || 1;
+    const patch = {
+      serviceName: updatedService.name,
+      title: `${updatedService.name} #${seq}`,
+      isAddOn: Boolean(updatedService.isAddOn),
+      updatedAt: now,
+    };
+    batch.update(doc(db, 'deliverables', d.id), patch);
+    count++;
+  });
+  if (count > 0) await batch.commit();
+  return count;
+}
+
+/**
+ * Remove untouched (not published) deliverables when Admin deletes a service from a client.
+ */
+export async function cleanupRemovedServiceDeliverables(clientId, serviceId, cycle) {
+  if (!clientId || !serviceId) return 0;
+  const useCycle = cycle || formatCycle(new Date());
+  const snap = await getDocs(
+    query(
+      collection(db, 'deliverables'),
+      where('clientId', '==', clientId),
+      where('cycle', '==', useCycle)
+    )
+  );
+  const batch = writeBatch(db);
+  let count = 0;
+  snap.forEach((d) => {
+    const data = d.data();
+    if (data.serviceId !== serviceId || data.status === 'published') return;
+    const anyDone = (data.stages || []).some((s) => s.status === 'done');
+    if (!anyDone) {
+      batch.delete(doc(db, 'deliverables', d.id));
+      count++;
+    }
+  });
+  if (count > 0) await batch.commit();
+  return count;
 }
 
 /**

@@ -147,7 +147,7 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
               <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{d.clientName}</span>
               <span style={{ fontSize: '11px', fontWeight: 700, color: isMyTurn ? '#0066CC' : '#64748B', background: isMyTurn ? '#EFF6FF' : '#F1F5F9', padding: '2px 8px', borderRadius: '7px' }}>
                 {isMyTurn
-                  ? `Your Turn · Due ${activeStage.dueDate}`
+                  ? (activeStage.dueDate ? `Your Turn · Due ${activeStage.dueDate}` : 'Your Turn · Flexible')
                   : isWaitingVerify
                   ? 'Waiting Admin Verify'
                   : `Waiting on ${activeStage?.ownerId ? userNameMap[activeStage.ownerId] || 'Teammate' : 'Unassigned'}`}
@@ -157,7 +157,7 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
             <MobileExpandableText
               text={d.title}
               title={d.clientName}
-              subtitle={`Publish ${d.publishDate}`}
+              subtitle={d.publishDate ? `Target ${d.publishDate}` : 'Flexible Schedule'}
               maxLines={2}
               threshold={68}
               fontSize={14.5}
@@ -201,17 +201,43 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
                 </button>
               )}
               {isMyTurn && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSubmit({ deliverable: d, stage: activeStage });
-                    setWorkLink(activeStage.workLink || '');
-                    setNotes(activeStage.notes || '');
-                  }}
-                  style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
-                >
-                  <CheckCircle2 size={14} /> Submit &ldquo;{activeStage.label}&rdquo;
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={async () => {
+                      setSaving(true);
+                      try {
+                        const action = activeStage.needsVerify && !isManager ? 'submit_for_verify' : 'done';
+                        await performStageAction({
+                          deliverable: d,
+                          stageKey: activeStage.key,
+                          action,
+                          byUid: currentUser?.uid,
+                          byName: userData?.name || 'Team',
+                          sendNotification,
+                        });
+                        onToast?.(action === 'submit_for_verify' ? 'Submitted for verification!' : `"${activeStage.label}" Done → Next!`);
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                    style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                  >
+                    <CheckCircle2 size={14} /> Done &ldquo;{activeStage.label}&rdquo;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubmit({ deliverable: d, stage: activeStage });
+                      setWorkLink(activeStage.workLink || '');
+                      setNotes(activeStage.notes || '');
+                    }}
+                    style={{ padding: '9px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    + Link
+                  </button>
+                </>
               )}
             </div>
           </div>
