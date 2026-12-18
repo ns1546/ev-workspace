@@ -957,6 +957,7 @@ export default function DeliveryHub() {
         {activeTab === 'roadmaps' && canViewAllClients && (
           <ClientRoadmapPanel
             clients={clients}
+            deliverables={deliverables}
             cycle={cycle}
             offConfig={offConfig}
             isManager={isManager}
