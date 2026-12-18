@@ -12,6 +12,8 @@ import Linkify from './Linkify';
 import MobileExpandableText from './MobileExpandableText';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import MyDayStagesSection from '../delivery/MyDayStagesSection';
+import MobileBottomSheet from './MobileBottomSheet';
+import { useLongPressManager } from '../hooks/useLongPress';
 import { useIsMobile } from '../hooks/useIsMobile';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
@@ -49,6 +51,8 @@ const MyDay = () => {
   const [auditTask, setAuditTask] = useState(null);
   const [showMyDaySearch, setShowMyDaySearch] = useState(false);
   const [stageWorkCount, setStageWorkCount] = useState(0);
+  const [longPressTask, setLongPressTask] = useState(null);
+  const longPress = useLongPressManager();
 
   const getMyDayAudit = (task) => {
     if (!task) return { assignedBy: 'Workspace Admin', assignedWhen: 'Not recorded', assignedTo: 'You' };
@@ -394,7 +398,8 @@ const MyDay = () => {
       return (
         <div
           key={task.id}
-          onClick={() => openDetail(task)}
+          {...longPress.bind(() => setLongPressTask(task))}
+          onClick={longPress.guardClick(() => openDetail(task))}
           style={{
             background: '#FFFFFF',
             borderRadius: '16px',
@@ -405,6 +410,8 @@ const MyDay = () => {
             flexDirection: 'column',
             gap: '8px',
             cursor: 'pointer',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -908,6 +915,72 @@ const MyDay = () => {
           </>,
           document.body
         )}
+
+        {/* Long-Press Quick Actions Sheet (Native Finger-Drag to Close) */}
+        <MobileBottomSheet
+          open={Boolean(longPressTask)}
+          onClose={() => setLongPressTask(null)}
+          maxWidth="480px"
+          header={
+            longPressTask && (
+              <div>
+                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{longPressTask.clientId ? getClientName(longPressTask) : 'General Task'}</div>
+                <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>{getTaskDisplayTitle(longPressTask)}</div>
+              </div>
+            )
+          }
+        >
+          {longPressTask && (
+            <div style={{ padding: '12px 14px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {!isMyTaskDone(longPressTask) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = longPressTask;
+                    setLongPressTask(null);
+                    handleSubmitResponse(t);
+                  }}
+                  style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#ECFDF5', color: '#059669', fontSize: '14.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+                >
+                  <CheckCircle size={18} /> Mark Done
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const t = longPressTask;
+                  setLongPressTask(null);
+                  openDetail(t);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#0F172A', fontSize: '14.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Link2 size={18} /> Open &amp; Attach Drive Link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const t = longPressTask;
+                  setLongPressTask(null);
+                  openAlarmForTask(t);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#F5F3FF', color: '#7C3AED', fontSize: '14.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <AlarmClock size={18} /> Set Personal Alarm
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const t = longPressTask;
+                  setLongPressTask(null);
+                  setAuditTask(t);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#475569', fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <History size={18} /> Assigned Info
+              </button>
+            </div>
+          )}
+        </MobileBottomSheet>
 
         {myDayToast && <div className="eb-toast">{myDayToast}</div>}
 

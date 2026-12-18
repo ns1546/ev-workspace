@@ -39,6 +39,7 @@ import DelayReportSheet from './DelayReportSheet';
 import AutoGrowTextarea from '../components/AutoGrowTextarea';
 import MobileExpandableText from '../components/MobileExpandableText';
 import MobileBottomSheet from '../components/MobileBottomSheet';
+import { useLongPressManager } from '../hooks/useLongPress';
 
 function getDuePill(dueDate, isDone, todayStr, isUnassigned = false) {
   if (isDone) return { label: 'Done', color: '#059669', bg: '#ECFDF5' };
@@ -118,7 +119,8 @@ export default function UnifiedWorkStream({
   const [newStageLabel, setNewStageLabel] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [delayTarget, setDelayTarget] = useState(null);
-  const [touchStartY, setTouchStartY] = useState(null);
+  const [longPressItem, setLongPressItem] = useState(null);
+  const longPress = useLongPressManager();
 
   const todayStr = toDateStr(new Date());
 
@@ -860,7 +862,8 @@ export default function UnifiedWorkStream({
             return (
               <div
                 key={`${item.kind}_${item.id}`}
-                onClick={() => openItemDetail(item)}
+                {...longPress.bind(() => setLongPressItem(item))}
+                onClick={longPress.guardClick(() => openItemDetail(item))}
                 style={{
                   background: '#FFFFFF',
                   borderRadius: '16px',
@@ -875,6 +878,8 @@ export default function UnifiedWorkStream({
                   flexDirection: 'column',
                   gap: '8px',
                   cursor: 'pointer',
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
                 }}
               >
                 {/* Row 1: Client + Type Badge + Due Pill */}
@@ -1705,6 +1710,108 @@ export default function UnifiedWorkStream({
                     </div>
                   </div>
                 )}
+          </div>
+        )}
+      </MobileBottomSheet>
+
+      {/* Long-Press Quick Action Menu (Native Finger-Drag to Close) */}
+      <MobileBottomSheet
+        open={Boolean(longPressItem)}
+        onClose={() => setLongPressItem(null)}
+        maxWidth="480px"
+        header={
+          longPressItem && (
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{longPressItem.clientName}</div>
+              <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>{longPressItem.title}</div>
+            </div>
+          )
+        }
+      >
+        {longPressItem && (
+          <div style={{ padding: '12px 14px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {!longPressItem.isDone && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  const target = longPressItem;
+                  setLongPressItem(null);
+                  handleQuickDoneCard(e, target);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#ECFDF5', color: '#059669', fontSize: '14.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <CheckCircle2 size={18} /> {longPressItem.isPendingVerify ? 'Approve & Move Next' : 'Mark Done'}
+              </button>
+            )}
+            {canSeeAllTasks && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = longPressItem;
+                  setLongPressItem(null);
+                  openItemDetail(target, true);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '14.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Edit3 size={18} /> Edit Title, Date &amp; Details
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const target = longPressItem;
+                setLongPressItem(null);
+                openItemDetail(target, false);
+              }}
+              style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#0F172A', fontSize: '14.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+            >
+              <Link2 size={18} /> Open &amp; Add Drive Link
+            </button>
+            {longPressItem.workLink && (
+              <button
+                type="button"
+                onClick={() => {
+                  const url = longPressItem.workLink;
+                  setLongPressItem(null);
+                  openWorkLink(url);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #BFDBFE', background: '#FFFFFF', color: '#0066CC', fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <ExternalLink size={18} /> Open Submitted Link
+              </button>
+            )}
+            {canSeeAllTasks && !longPressItem.isDone && longPressItem.assigneeId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = longPressItem;
+                  setLongPressItem(null);
+                  handleSendReminder(target);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#F5F3FF', color: '#7C3AED', fontSize: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Bell size={18} /> Send Reminder
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = longPressItem;
+                  setLongPressItem(null);
+                  if (!(await confirm(`Delete "${target.title}"?`))) return;
+                  if (target.kind === 'task') {
+                    await deleteDoc(doc(db, 'tasks', target.id));
+                  } else {
+                    await deleteDeliverable(target.raw);
+                  }
+                  onToast?.('Deleted');
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Trash2 size={18} /> Delete Work
+              </button>
+            )}
           </div>
         )}
       </MobileBottomSheet>

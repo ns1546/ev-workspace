@@ -23,6 +23,7 @@ import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows
 import DeliveryHub from './DeliveryHub';
 import ClientAllTasksPanel from '../delivery/ClientAllTasksPanel';
 import MobileBottomSheet from './MobileBottomSheet';
+import { useLongPressManager } from '../hooks/useLongPress';
 
 const defaultClientForm = { name: '', email: '', phone: '', website: '', details: '', durationMonths: 1, startDate: '', customFields: [] };
 const defaultPackageForm = { name: '', details: '', services: [{ name: '', quantity: 1, prioritySeq: 1 }], workflows: [{ taskName: '' }] };
@@ -97,6 +98,8 @@ const ClientManagement = () => {
   const [closeModalClient, setCloseModalClient] = useState(null);
   const [closeReason, setCloseReason] = useState('');
   const [isClosingClient, setIsClosingClient] = useState(false);
+  const [longPressClient, setLongPressClient] = useState(null);
+  const clientLongPress = useLongPressManager();
 
   // Form States
   const [clientForm, setClientForm] = useState(defaultClientForm);
@@ -1604,7 +1607,13 @@ const ClientManagement = () => {
                 </p>
                 <div className="mob-group">
                   {paginatedClients.map(client => (
-                    <div key={client.id} className="mob-task-row" onClick={() => setActiveClient(client)}>
+                    <div
+                      key={client.id}
+                      className="mob-task-row"
+                      {...clientLongPress.bind(() => setLongPressClient(client))}
+                      onClick={clientLongPress.guardClick(() => setActiveClient(client))}
+                      style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
+                    >
                       <div style={{ width:44, height:44, borderRadius:22, background: mainTab === 'closed' ? '#64748B' : 'linear-gradient(135deg,#0b57d0,#1a73e8)', color:'white', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, fontWeight:700, flexShrink:0 }}>
                         {client.name.charAt(0).toUpperCase()}
                       </div>
@@ -1811,6 +1820,73 @@ const ClientManagement = () => {
               {loading ? 'Saving...' : editingPackageId ? 'Save Package Changes' : 'Create Master Package'}
             </button>
           </div>
+        </MobileBottomSheet>
+
+        {/* Long-Press Client Quick Actions Sheet */}
+        <MobileBottomSheet
+          open={Boolean(longPressClient)}
+          onClose={() => setLongPressClient(null)}
+          maxWidth="480px"
+          header={
+            longPressClient && (
+              <div>
+                <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{longPressClient.name}</div>
+                <div style={{ fontSize: '12px', color: '#64748B' }}>{longPressClient.phone || longPressClient.email || 'Client Quick Actions'}</div>
+              </div>
+            )
+          }
+        >
+          {longPressClient && (
+            <div style={{ padding: '12px 14px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const c = longPressClient;
+                  setLongPressClient(null);
+                  window.dispatchEvent(new CustomEvent('open-give-work', { detail: { clientId: c.id, mode: 'single' } }));
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '14.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Plus size={18} /> Give Work for {longPressClient.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const c = longPressClient;
+                  setLongPressClient(null);
+                  setActiveClient(c);
+                  setClientDetailTab('overview');
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#0F172A', fontSize: '14.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Briefcase size={18} /> Open Services &amp; Work
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const c = longPressClient;
+                  setLongPressClient(null);
+                  setClientForm({ ...defaultClientForm, ...c, customFields: c.customFields || [] });
+                  setEditingClientId(c.id);
+                  setIsClientModalOpen(true);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#334155', fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Edit size={18} /> Edit Client Info
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const c = longPressClient;
+                  setLongPressClient(null);
+                  setClientToDelete(c);
+                }}
+                style={{ width: '100%', padding: '13px 14px', borderRadius: '14px', border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: '14px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+              >
+                <Trash2 size={18} /> Delete Client
+              </button>
+            </div>
+          )}
         </MobileBottomSheet>
 
         {/* Delete confirm */}

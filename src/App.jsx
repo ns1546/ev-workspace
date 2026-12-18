@@ -80,6 +80,8 @@ import UserProfileModal from './components/UserProfileModal';
 import ArchiveTrash from './components/ArchiveTrash';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
 import UnifiedCreateWorkModal from './components/UnifiedCreateWorkModal';
+import MobileBottomSheet from './components/MobileBottomSheet';
+import { useLongPressManager } from './hooks/useLongPress';
 import ServiceStageManagerModal from './delivery/ServiceStageManager';
 import NovaAssistant from './components/NovaAssistant';
 import GlobalDataInspector from './components/GlobalDataInspector';
@@ -142,6 +144,7 @@ const App = () => {
   const { unreadCount, badges, setIsDrawerOpen, markModuleAsRead } = useNotifications();
   const { settings } = useSettings();
   const isMobile = useIsMobile();
+  const navLongPress = useLongPressManager({ delay: 380 });
 
   React.useEffect(() => {
     const handleIncomingReminder = (e) => {
@@ -741,10 +744,11 @@ const App = () => {
           ══════════════════════════════════════════════ */}
       {isMobile && (
         <nav className="mobile-bottom-nav" role="navigation" aria-label="Main navigation">
-          {/* Home */}
+          {/* Home (Long-press -> Nova 3D AI) */}
           <button
             className={`mobile-nav-tab ${activeMenu === 'dashboard' ? 'active' : ''}`}
-            onClick={() => mobileNavNavigate('dashboard')}
+            {...navLongPress.bind(() => window.dispatchEvent(new CustomEvent('open-nova')))}
+            onClick={navLongPress.guardClick(() => mobileNavNavigate('dashboard'))}
             aria-label="Dashboard"
           >
             <div className="mobile-nav-tab__icon-wrap">
@@ -753,10 +757,20 @@ const App = () => {
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'dashboard' ? 'var(--blue)' : '#64748B' }}>Home</span>
           </button>
 
-          {/* Tasks — 1-tap direct navigation (zero intermediate popup!) */}
+          {/* Tasks — Tap opens EvoBoard; Tap again OR Long-Press opens EvoBoard 7-Views & Quick Task Hub! */}
           <button
             className={`mobile-nav-tab ${activeMenu === 'evoboard' ? 'active' : ''}`}
-            onClick={() => mobileNavNavigate('evoboard')}
+            {...navLongPress.bind(() => {
+              if (activeMenu !== 'evoboard') mobileNavNavigate('evoboard');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('open-evoboard-hub')), 60);
+            })}
+            onClick={navLongPress.guardClick(() => {
+              if (activeMenu === 'evoboard') {
+                window.dispatchEvent(new CustomEvent('open-evoboard-hub'));
+              } else {
+                mobileNavNavigate('evoboard');
+              }
+            })}
             aria-label="Tasks"
           >
             <div className={`mobile-nav-tab__icon-wrap ${badges?.evoboard > 0 ? 'animate-icon-ring' : ''}`}>
@@ -779,10 +793,11 @@ const App = () => {
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'whatsapp' || activeMenu === 'mailbox' ? 'var(--blue)' : '#64748B' }}>Chat</span>
           </button>
 
-          {/* My Day */}
+          {/* My Day (Long-press -> + Quick Task!) */}
           <button
             className={`mobile-nav-tab ${activeMenu === 'myday' ? 'active' : ''}`}
-            onClick={() => mobileNavNavigate('myday')}
+            {...navLongPress.bind(() => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })))}
+            onClick={navLongPress.guardClick(() => mobileNavNavigate('myday'))}
             aria-label="My Day"
           >
             <div className={`mobile-nav-tab__icon-wrap ${badges?.myday > 0 ? 'animate-icon-ring' : ''}`}>
@@ -808,39 +823,47 @@ const App = () => {
       )}
 
       {/* ══════════════════════════════════════════════
-           MOBILE "MORE" SHEET — FAST 3-COL WORKSPACE HUB
+           MOBILE "MORE" SHEET — FAST 3-COL WORKSPACE HUB (Native Finger-Drag!)
           ══════════════════════════════════════════════ */}
-      {isMobile && isMobileMoreOpen && createPortal(
-        <>
-          <div className="mobile-more-overlay" onClick={() => setIsMobileMoreOpen(false)} />
-          <div className="mobile-more-sheet">
-            <div className="mobile-more-sheet__handle" />
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 18px 8px', gap: '8px' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>Workspace Hub</div>
-                <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{userData?.name || currentUser?.email} · {userData?.role || 'Member'}</div>
-              </div>
-              <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
-                <button
-                  onClick={() => { setIsMobileMoreOpen(false); setIsControlCenterOpen(true); }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 11px', borderRadius: '12px', border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0F172A', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  <Sliders size={14} /> Controls
-                </button>
-                {isNativeKotlinApp() && (
-                  <button
-                    onClick={() => { setIsMobileMoreOpen(false); openNativePowerLab(); }}
-                    style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 11px', borderRadius: '12px', border: 'none', background: 'linear-gradient(135deg, #0066CC, #004799)', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    <Shield size={14} /> Shield
-                  </button>
-                )}
-              </div>
+      <MobileBottomSheet
+        open={Boolean(isMobile && isMobileMoreOpen)}
+        onClose={() => setIsMobileMoreOpen(false)}
+        maxWidth="540px"
+        maxHeight="88dvh"
+        header={
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '19px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>Workspace Hub</div>
+              <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{userData?.name || currentUser?.email} · {userData?.role || 'Member'}</div>
             </div>
+            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+              <button
+                onClick={() => { setIsMobileMoreOpen(false); setIsControlCenterOpen(true); }}
+                style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 11px', borderRadius: '12px', border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0F172A', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                <Sliders size={14} /> Controls
+              </button>
+              {isNativeKotlinApp() && (
+                <button
+                  onClick={() => { setIsMobileMoreOpen(false); openNativePowerLab(); }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '8px 11px', borderRadius: '12px', border: 'none', background: 'linear-gradient(135deg, #0066CC, #004799)', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  <Shield size={14} /> Shield
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        <div style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom))' }}>
 
             {/* Fast 3-Column App Grid */}
             <div className="mobile-more-section-title">Quick Launch</div>
             <div className="mob-hub-grid">
+              <button className="mob-hub-tile" onClick={() => { setIsMobileMoreOpen(false); window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })); }}>
+                <div className="mob-hub-tile__icon" style={{ background: 'linear-gradient(135deg, #059669, #10B981)', color: '#FFF' }}><Plus size={20} /></div>
+                <span className="mob-hub-tile__label">Quick Task</span>
+              </button>
               <button className="mob-hub-tile" onClick={() => { setIsMobileMoreOpen(false); window.dispatchEvent(new CustomEvent('open-nova')); }}>
                 <div className="mob-hub-tile__icon" style={{ background: 'linear-gradient(135deg, #0066CC, #38BDF8)', color: '#FFF' }}><Zap size={20} /></div>
                 <span className="mob-hub-tile__label">Nova 3D AI</span>
@@ -955,9 +978,8 @@ const App = () => {
             </div>
 
             <div style={{ height: '16px' }} />
-          </div>
-        </>, document.body
-      )}
+        </div>
+      </MobileBottomSheet>
 
       {/* ══════════════════════════════════════════════
            MOBILE "TASKS" MENU

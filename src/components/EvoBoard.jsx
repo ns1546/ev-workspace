@@ -150,72 +150,118 @@ const EvoBoard = () => {
           maxWidth="520px"
           header={
             <div>
-              <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Views</div>
-              <div style={{ fontSize: '12px', color: '#64748B' }}>Switch between work, team, clients &amp; planning</div>
+              <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>EvoBoard &amp; Tasks Hub</div>
+              <div style={{ fontSize: '12px', color: '#64748B' }}>Create quick work or switch between all 7 views</div>
             </div>
           }
         >
-          <div
-            style={{
-              padding: '12px 14px calc(30px + env(safe-area-inset-bottom))',
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '9px',
-            }}
-          >
-            {EVO_SECTIONS.map((sec) => {
-              const Icon = sec.icon;
-              const active = activeEngineTab === sec.key;
-              return (
-                <button
-                  key={sec.key}
-                  type="button"
-                  onClick={() => {
-                    setActiveEngineTab(sec.key);
-                    setCurrentPage(1);
-                    setSectionMenuOpen(false);
-                  }}
-                  style={{
-                    textAlign: 'left',
-                    padding: '12px',
-                    borderRadius: '16px',
-                    border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
-                    background: '#FFFFFF',
-                    boxShadow: active ? `0 4px 14px ${sec.color}22` : '0 1px 3px rgba(15,23,42,0.04)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: '11px',
-                        background: sec.bg,
-                        color: sec.color,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Icon size={17} />
-                    </span>
-                    {active && (
-                      <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: sec.bg, color: sec.color }}>
-                        Active
+          <div style={{ padding: '12px 14px calc(30px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {/* Quick Create Row: Quick Task + Step-by-Step Service */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSectionMenuOpen(false);
+                  window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } }));
+                }}
+                style={{
+                  padding: '12px',
+                  borderRadius: '14px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #0066CC, #0052A3)',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(0,102,204,0.22)',
+                }}
+              >
+                <Plus size={15} /> Quick Task
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSectionMenuOpen(false);
+                  window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'steps' } }));
+                }}
+                style={{
+                  padding: '12px',
+                  borderRadius: '14px',
+                  border: '1px solid #DDD6FE',
+                  background: '#F5F3FF',
+                  color: '#6D28D9',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                }}
+              >
+                <Layers size={15} /> Step-by-Step
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px' }}>
+              {EVO_SECTIONS.map((sec) => {
+                const Icon = sec.icon;
+                const active = activeEngineTab === sec.key;
+                return (
+                  <button
+                    key={sec.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveEngineTab(sec.key);
+                      setCurrentPage(1);
+                      setSectionMenuOpen(false);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '12px',
+                      borderRadius: '16px',
+                      border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
+                      background: '#FFFFFF',
+                      boxShadow: active ? `0 4px 14px ${sec.color}22` : '0 1px 3px rgba(15,23,42,0.04)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: '11px',
+                          background: sec.bg,
+                          color: sec.color,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon size={17} />
                       </span>
-                    )}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{sec.label}</div>
-                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>{sec.desc}</div>
-                  </div>
-                </button>
-              );
-            })}
+                      {active && (
+                        <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: sec.bg, color: sec.color }}>
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{sec.label}</div>
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>{sec.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </MobileBottomSheet>
       </>
@@ -392,8 +438,13 @@ const EvoBoard = () => {
     const handler = () => {
       window.dispatchEvent(new CustomEvent('open-give-work'));
     };
+    const hubHandler = () => setSectionMenuOpen(true);
     window.addEventListener('mobile-fab-evoboard', handler);
-    return () => window.removeEventListener('mobile-fab-evoboard', handler);
+    window.addEventListener('open-evoboard-hub', hubHandler);
+    return () => {
+      window.removeEventListener('mobile-fab-evoboard', handler);
+      window.removeEventListener('open-evoboard-hub', hubHandler);
+    };
   }, []);
 
   // Global close-modals listener for back button navigation
@@ -1114,6 +1165,26 @@ const EvoBoard = () => {
       <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
         {renderSectionSwitcher(
           <>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } }))}
+              style={{
+                height: 36,
+                padding: '0 10px',
+                borderRadius: 12,
+                border: 'none',
+                background: '#0066CC',
+                color: '#FFFFFF',
+                fontSize: '12px',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+              }}
+            >
+              <Plus size={14} /> Quick
+            </button>
             <button
               type="button"
               onClick={() => setShowMobileSearch((v) => !v)}
