@@ -1169,21 +1169,32 @@ export default function DeliveryHub() {
             onClick={(e) => e.stopPropagation()}
             style={{ width: '100%', maxWidth: '520px', maxHeight: '88vh', background: '#FFFFFF', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
-            <div style={{ padding: '12px 16px', borderBottom: '0.5px solid #E5E5EA', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeModalDeliv.clientName}</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{activeModalDeliv.title}</div>
+            <div
+              onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
+              onTouchEnd={(e) => {
+                const endY = e.changedTouches?.[0]?.clientY;
+                if (sheetTouchY != null && endY != null && endY - sheetTouchY > 70) setActiveModalDeliv(null);
+                setSheetTouchY(null);
+              }}
+              style={{ padding: '10px 16px 12px', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}
+            >
+              <div style={{ width: '38px', height: '4px', borderRadius: '999px', background: '#CBD5E1', margin: '0 auto 8px' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeModalDeliv.clientName}</div>
+                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{activeModalDeliv.title}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveModalDeliv(null)}
+                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveModalDeliv(null)}
-                style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-              >
-                <X size={16} />
-              </button>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px calc(28px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {/* Stage Timeline with Clickable Drive Links */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {(activeModalDeliv.stages || []).map((st) => {

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   CheckCircle2,
   Circle,
@@ -40,6 +40,7 @@ export default function ClientRoadmapPanel({
   const [selectedClientId, setSelectedClientId] = useState(activeClients[0]?.id || '');
   const [selectedMonthCycle, setSelectedMonthCycle] = useState(cycle);
   const [roadmap, setRoadmap] = useState(null);
+  const [allClientDeliverables, setAllClientDeliverables] = useState([]);
   const [saving, setSaving] = useState(false);
 
   // Filters & UI toggles
@@ -85,13 +86,37 @@ export default function ClientRoadmapPanel({
     return () => unsub();
   }, [selectedClientId, cycle]);
 
+  // Live subscription to ALL deliverables for the selected client across every month
+  useEffect(() => {
+    if (!selectedClientId) {
+      setAllClientDeliverables([]);
+      return;
+    }
+    const q = query(collection(db, 'deliverables'), where('clientId', '==', selectedClientId));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        setAllClientDeliverables(list);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [selectedClientId]);
+
   const selectedClient = activeClients.find((c) => c.id === selectedClientId);
   const todayStr = toDateStr(new Date());
 
-  // Deliverables belonging to this client (for live connection & status sync)
-  const clientDeliverables = useMemo(
-    () => deliverables.filter((d) => d.clientId === selectedClientId && d.status !== 'skipped'),
-    [deliverables, selectedClientId]
+  // Deliverables belonging to this client (all months merged, fallback to prop)
+  const clientDeliverables = useMemo(() => {
+    const source = allClientDeliverables.length > 0 ? allClientDeliverables : deliverables;
+    return source.filter((d) => d.clientId === selectedClientId && d.status !== 'skipped');
+  }, [allClientDeliverables, deliverables, selectedClientId]);
+
+  const monthDeliverables = useMemo(
+    () => clientDeliverables.filter((d) => d.cycle === selectedMonthCycle),
+    [clientDeliverables, selectedMonthCycle]
   );
 
   const deliverableMap = useMemo(() => {
@@ -126,7 +151,7 @@ export default function ClientRoadmapPanel({
   );
 
   // Resolve live status of a roadmap item (synced with linked deliverable if connected!)
-  const resolveItemStatus = (item) => {
+  const resolveItemStatus = useCallback((item) => {
     const linked = item.linkedDeliverableId ? deliverableMap.get(item.linkedDeliverableId) : null;
     if (linked) {
       if (linked.status === 'published') {
@@ -145,19 +170,19 @@ export default function ClientRoadmapPanel({
     if (item.done) return { isDone: true, state: 'done', label: 'Done', linked: null, risk: 'done' };
     if (item.status === 'in_progress') return { isDone: false, state: 'in_progress', label: 'In Progress', linked: null, risk: 'on_track' };
     return { isDone: false, state: 'pending', label: 'Not Done', linked: null, risk: 'on_track' };
-  };
+  }, [deliverableMap]);
 
-  // Overall roadmap progress across active month + all months
+  // Overall roadmap progress across active month + live deliverables for active month
   const roadmapStats = useMemo(() => {
     const items = activeMonth.items || [];
     const total = items.length;
     const done = items.filter((it) => resolveItemStatus(it).isDone).length;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-    const delivTotal = clientDeliverables.length;
-    const delivDone = clientDeliverables.filter((d) => d.status === 'published').length;
-    const delivLate = clientDeliverables.filter((d) => computeRisk(d, new Date()) === 'late').length;
+    const delivTotal = monthDeliverables.length;
+    const delivDone = monthDeliverables.filter((d) => d.status === 'published').length;
+    const delivLate = monthDeliverables.filter((d) => computeRisk(d, new Date()) === 'late').length;
     return { total, done, pct, delivTotal, delivDone, delivLate };
-  }, [activeMonth, clientDeliverables, deliverableMap]);
+  }, [activeMonth, monthDeliverables, resolveItemStatus]);
 
   const updateMonthByCycle = (targetCycle, updater, msg) => {
     const existing = Array.isArray(roadmap?.months) ? roadmap.months : [];

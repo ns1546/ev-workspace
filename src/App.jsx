@@ -250,7 +250,7 @@ const App = () => {
       'dashboard', 'linkhub', 'myday', 'evonotes', 'clients', 'evoboard',
       'meetings', 'whatsapp', 'mailbox', 'team', 'calendar', 'instant',
       'settings', 'notifications', 'sessionlogs', 'noticeboard', 'performance',
-      'reports', 'analytics', 'database', 'archive', 'errorlogs', 'alarms', 'devicesync'
+      'reports', 'analytics', 'database', 'archive', 'errorlogs', 'alarms', 'devicesync', 'delivery'
     ]);
     const normalizeMenuKey = (raw) => {
       if (!raw || typeof raw !== 'string') return 'dashboard';
@@ -266,6 +266,10 @@ const App = () => {
         notes: 'evonotes',
         notices: 'noticeboard',
         home: 'dashboard',
+        delivery_hub: 'delivery',
+        roadmap: 'delivery',
+        roadmaps: 'delivery',
+        ideas: 'delivery',
       };
       const resolved = map[k] || k;
       return VALID_MENUS.has(resolved) ? resolved : 'dashboard';

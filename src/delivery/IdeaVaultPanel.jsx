@@ -62,6 +62,7 @@ export default function IdeaVaultPanel({
   const todayStr = toDateStr(new Date());
 
   useEffect(() => {
+    let fallbackUnsub = null;
     const q = query(collection(db, 'ideas'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(
       q,
@@ -72,15 +73,20 @@ export default function IdeaVaultPanel({
       },
       () => {
         // Fallback without orderBy if index missing
-        onSnapshot(collection(db, 'ideas'), (snap) => {
-          const list = [];
-          snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-          list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-          setIdeas(list);
-        });
+        if (!fallbackUnsub) {
+          fallbackUnsub = onSnapshot(collection(db, 'ideas'), (snap) => {
+            const list = [];
+            snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+            list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            setIdeas(list);
+          });
+        }
       }
     );
-    return () => unsub();
+    return () => {
+      unsub();
+      if (fallbackUnsub) fallbackUnsub();
+    };
   }, []);
 
   const dueRevisitCount = useMemo(
