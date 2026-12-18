@@ -1,64 +1,55 @@
 import React, { useId } from 'react';
 
 /**
- * LumaSpin — Elevated Enterprise Edition of the interlocking Luma morph loader.
+ * LumaSpin — Elevated Enterprise Edition of the interlocking dual-capsule Luma morph loader.
  *
- * Enhancements over the raw snippet:
- *  - Pure React + Vite compatible (no `<style jsx>` warnings, unique keyframe scoping via size vars)
- *  - Scales cleanly to any `size` (20px inline buttons up to 112px splash hero)
- *  - Dual luminous capsules with distinct pearl-white & mist-blue tones + soft bloom depth
- *  - Butter-smooth symmetric easing (`cubic-bezier(0.65, 0, 0.35, 1)`) with zero corner stutter
- *  - Optional `center` slot (e.g. brand logo or lock icon) floating softly inside the orbit
+ * Design principles:
+ *  - Pure negative space center (never stuff an image inside the moving path)
+ *  - Exact 65:35 geometry ratio (travel = 53.85% of size) so corners form true circles
+ *    and edges form true stadium capsules at every keyframe
+ *  - Crisp razor-clean dual strokes harmonious with the Evorise palette (Pearl + Teal)
+ *  - Zero muddy blur/backdrop-filter distortion; gentle ambient bloom only on hero sizes
+ *  - Unique scoped keyframes per instance (zero `<style jsx>` warnings, 100% Vite/React clean)
  *  - Respects `prefers-reduced-motion`
  */
 export default function LumaSpin({
-  size = 68,
-  stroke = 2.6,
-  duration = 2.4,
+  size = 64,
+  stroke = 3,
+  duration = 2.45,
   variant = 'dark', // 'dark' | 'light' | 'accent'
-  center = null,
   paused = false,
-  speedMultiplier = 1,
   className = '',
   style = {},
 }) {
   const uid = useId().replace(/:/g, '');
-  const travel = Math.round(size * 0.54);
-  const radius = Math.round(size * 0.78);
-  const effectiveDuration = Math.max(0.9, duration / speedMultiplier);
-  const delay = -(effectiveDuration / 2);
+  // Exact geometric ratio from 65px container / 35px inset => 30px crisp pill thickness
+  const travel = Number((size * (35 / 65)).toFixed(2));
+  const delay = -(duration / 2);
 
   const palette =
     variant === 'light'
       ? {
-          ringA: 'rgba(15, 23, 42, 0.88)',
-          ringB: 'rgba(0, 102, 204, 0.78)',
-          glowA: 'rgba(15, 23, 42, 0.14)',
-          glowB: 'rgba(0, 102, 204, 0.18)',
-          fillA: 'rgba(15, 23, 42, 0.03)',
-          fillB: 'rgba(0, 102, 204, 0.04)',
-          bloom: 'radial-gradient(circle, rgba(0, 102, 204, 0.14) 0%, transparent 70%)',
+          ringA: '#0F172A',
+          ringB: '#2D8FA2',
+          haloA: 'rgba(15, 23, 42, 0.08)',
+          haloB: 'rgba(45, 143, 162, 0.14)',
         }
       : variant === 'accent'
       ? {
           ringA: 'rgba(255, 255, 255, 0.96)',
-          ringB: 'rgba(186, 230, 253, 0.82)',
-          glowA: 'rgba(255, 255, 255, 0.24)',
-          glowB: 'rgba(125, 211, 252, 0.22)',
-          fillA: 'rgba(255, 255, 255, 0.06)',
-          fillB: 'rgba(186, 230, 253, 0.05)',
-          bloom: 'radial-gradient(circle, rgba(186, 230, 253, 0.22) 0%, transparent 70%)',
+          ringB: 'rgba(186, 230, 253, 0.86)',
+          haloA: 'rgba(255, 255, 255, 0.12)',
+          haloB: 'rgba(125, 211, 252, 0.14)',
         }
       : {
-          // 'dark' — velvety obsidian pearl & serene mist-blue (soothing, enterprise)
-          ringA: 'rgba(241, 245, 249, 0.92)',
-          ringB: 'rgba(147, 197, 253, 0.72)',
-          glowA: 'rgba(241, 245, 249, 0.22)',
-          glowB: 'rgba(96, 165, 250, 0.24)',
-          fillA: 'rgba(241, 245, 249, 0.04)',
-          fillB: 'rgba(147, 197, 253, 0.045)',
-          bloom: 'radial-gradient(circle, rgba(147, 197, 253, 0.2) 0%, transparent 72%)',
+          // 'dark' — calm pearl ivory & refined Evorise teal on deep obsidian
+          ringA: 'rgba(241, 245, 249, 0.94)',
+          ringB: 'rgba(56, 184, 204, 0.92)',
+          haloA: 'rgba(241, 245, 249, 0.14)',
+          haloB: 'rgba(56, 184, 204, 0.2)',
         };
+
+  const haloBlur = Math.max(4, Math.round(size * 0.16));
 
   return (
     <div
@@ -70,18 +61,15 @@ export default function LumaSpin({
         width: size,
         height: size,
         flexShrink: 0,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
+        display: 'inline-block',
         '--luma-t': `${travel}px`,
-        '--luma-r': `${radius}px`,
-        '--luma-d': `${effectiveDuration}s`,
+        '--luma-d': `${duration}s`,
         '--luma-delay': `${delay}s`,
         ...style,
       }}
     >
       <style>{`
-        @keyframes evoLumaOrbit-${uid} {
+        @keyframes evoLuma-${uid} {
           0%     { inset: 0 var(--luma-t) var(--luma-t) 0; }
           12.5%  { inset: 0 var(--luma-t) 0 0; }
           25%    { inset: var(--luma-t) var(--luma-t) 0 0; }
@@ -92,79 +80,40 @@ export default function LumaSpin({
           87.5%  { inset: 0 0 var(--luma-t) 0; }
           100%   { inset: 0 var(--luma-t) var(--luma-t) 0; }
         }
-        @keyframes evoLumaBloom {
-          0%, 100% { transform: scale(0.92); opacity: 0.65; }
-          50%      { transform: scale(1.12); opacity: 1; }
-        }
-        .evo-luma-ring-${uid} {
+        .evo-luma-capsule-${uid} {
           position: absolute;
-          border-radius: var(--luma-r);
-          animation: evoLumaOrbit-${uid} var(--luma-d) cubic-bezier(0.65, 0, 0.35, 1) infinite;
+          border-radius: 9999px;
+          animation: evoLuma-${uid} var(--luma-d) cubic-bezier(0.76, 0, 0.24, 1) infinite;
           will-change: inset;
           pointer-events: none;
+          box-sizing: border-box;
         }
-        .evo-luma-ring-${uid}.paused {
+        .evo-luma-capsule-${uid}.paused {
           animation-play-state: paused;
         }
         @media (prefers-reduced-motion: reduce) {
-          .evo-luma-ring-${uid} {
+          .evo-luma-capsule-${uid} {
             animation-duration: 5s !important;
           }
         }
       `}</style>
 
-      {/* Subtle ambient bloom behind the interlocking capsules */}
-      {size >= 40 && (
-        <span
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: -Math.round(size * 0.22),
-            borderRadius: '50%',
-            background: palette.bloom,
-            filter: `blur(${Math.round(size * 0.16)}px)`,
-            animation: paused ? 'none' : 'evoLumaBloom 3.6s ease-in-out infinite',
-            pointerEvents: 'none',
-          }}
-        />
-      )}
-
-      {/* Capsule A — Pearl Ivory primary contour */}
+      {/* Primary Pearl Capsule */}
       <span
-        className={`evo-luma-ring-${uid} ${paused ? 'paused' : ''}`}
+        className={`evo-luma-capsule-${uid} ${paused ? 'paused' : ''}`}
         style={{
-          background: palette.fillA,
-          boxShadow: `inset 0 0 0 ${stroke}px ${palette.ringA}, 0 0 ${Math.max(4, Math.round(size * 0.14))}px ${palette.glowA}`,
-          backdropFilter: size >= 48 ? 'blur(2px)' : undefined,
+          boxShadow: `inset 0 0 0 ${stroke}px ${palette.ringA}${size >= 48 ? `, 0 0 ${haloBlur}px ${palette.haloA}` : ''}`,
         }}
       />
 
-      {/* Capsule B — Mist Blue counter-phase contour */}
+      {/* Counter-phase Evorise Teal Capsule */}
       <span
-        className={`evo-luma-ring-${uid} ${paused ? 'paused' : ''}`}
+        className={`evo-luma-capsule-${uid} ${paused ? 'paused' : ''}`}
         style={{
           animationDelay: 'var(--luma-delay)',
-          background: palette.fillB,
-          boxShadow: `inset 0 0 0 ${stroke}px ${palette.ringB}, 0 0 ${Math.max(4, Math.round(size * 0.16))}px ${palette.glowB}`,
-          backdropFilter: size >= 48 ? 'blur(2px)' : undefined,
+          boxShadow: `inset 0 0 0 ${stroke}px ${palette.ringB}${size >= 48 ? `, 0 0 ${haloBlur}px ${palette.haloB}` : ''}`,
         }}
       />
-
-      {/* Optional centered brand mark or icon */}
-      {center && (
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 2,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            pointerEvents: 'none',
-          }}
-        >
-          {center}
-        </div>
-      )}
     </div>
   );
 }

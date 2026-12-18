@@ -1,7 +1,8 @@
 import React, { useState, useTransition, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import LumaSpin from './components/ui/LumaSpin';
+import EvoriseMark from './components/ui/EvoriseMark';
 import { 
   LayoutDashboard, 
   Users, 
@@ -406,26 +407,25 @@ const App = () => {
 
   if (systemLocked) {
     return (
-      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'linear-gradient(165deg, #090D16 0%, #0D1422 52%, #080C14 100%)', padding: '20px', position: 'relative', overflow: 'hidden' }}>
-        <motion.div
-          animate={{ x: [-16, 20, -16], y: [-10, 14, -10], opacity: [0.18, 0.28, 0.18] }}
-          transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
-          style={{ position: 'absolute', width: 420, height: 420, borderRadius: '50%', background: 'radial-gradient(circle, rgba(96, 142, 212, 0.2) 0%, transparent 72%)', filter: 'blur(54px)', pointerEvents: 'none' }}
+      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'radial-gradient(ellipse 90% 60% at 50% 34%, #10192A 0%, #0A0F1A 55%, #070B13 100%)', padding: '20px', position: 'relative', overflow: 'hidden' }}>
+        <div
+          aria-hidden="true"
+          style={{ position: 'absolute', width: 460, height: 320, borderRadius: '50%', background: 'radial-gradient(circle, rgba(56, 184, 204, 0.08) 0%, transparent 70%)', top: 'calc(50% - 220px)', left: '50%', transform: 'translateX(-50%)', filter: 'blur(44px)', pointerEvents: 'none' }}
         />
         <motion.div
           initial={{ opacity: 0, y: 16, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           style={{
             width: 'min(92vw, 396px)',
-            padding: '38px 28px 30px',
+            padding: '36px 28px 28px',
             borderRadius: '28px',
             textAlign: 'center',
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
             alignItems: 'center',
-            background: 'rgba(13, 19, 32, 0.68)',
+            background: 'rgba(13, 19, 32, 0.72)',
             border: '1px solid rgba(255,255,255,0.09)',
             backdropFilter: 'blur(26px)',
             WebkitBackdropFilter: 'blur(26px)',
@@ -434,15 +434,49 @@ const App = () => {
             zIndex: 2,
           }}
         >
-          <LumaSpin
-            size={84}
-            stroke={3}
-            duration={isUnlocking ? 2.1 : 3.4}
-            variant="dark"
-            center={
-              <Lock size={22} strokeWidth={1.9} color="rgba(241, 245, 249, 0.9)" />
-            }
-          />
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: 0.9 }}>
+            <EvoriseMark size={18} theme="dark" />
+            <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.02em', color: 'rgba(203, 213, 225, 0.72)' }}>Evorise Security</span>
+          </div>
+
+          <div
+            style={{
+              width: 88,
+              height: 88,
+              borderRadius: 24,
+              background: 'linear-gradient(180deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.015) 100%)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              boxShadow: '0 16px 38px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.12)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AnimatePresence mode="wait">
+              {isUnlocking ? (
+                <motion.div
+                  key="unlock-spin"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ duration: 0.22 }}
+                >
+                  <LumaSpin size={48} stroke={2.8} duration={2.2} variant="dark" />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="unlock-icon"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ duration: 0.22 }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Lock size={28} strokeWidth={1.7} color="rgba(241, 245, 249, 0.92)" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
           <h2 style={{ margin: 0, fontSize: '21px', fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.02em' }}>Workspace Locked</h2>
           
           {permissionDenied ? (

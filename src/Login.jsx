@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './contexts/AuthContext';
 import LumaSpin from './components/ui/LumaSpin';
+import EvoriseMark from './components/ui/EvoriseMark';
 import {
   getNativeBiometricStatus,
   enrollNativeBiometric,
@@ -247,7 +248,7 @@ const Login = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(165deg, #090D16 0%, #0D1422 52%, #080C14 100%)',
+        background: 'radial-gradient(ellipse 90% 60% at 50% 24%, #10192A 0%, #0A0F1A 55%, #070B13 100%)',
         position: 'relative',
         overflowY: 'auto',
         overflowX: 'hidden',
@@ -256,34 +257,19 @@ const Login = () => {
         fontFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
-      {/* Ultra-soft serene aurora atmosphere (zero glare, calm eye-soothing depth) */}
+      {/* Whisper-subtle atmospheric top wash (zero harsh neon blobs) */}
       <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-        <motion.div
-          animate={{ x: [-18, 22, -18], y: [-14, 16, -14], opacity: [0.22, 0.34, 0.22] }}
-          transition={{ duration: 15, repeat: Infinity, ease: 'easeInOut' }}
+        <div
           style={{
             position: 'absolute',
-            width: 540,
-            height: 540,
+            width: 520,
+            height: 360,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(96, 142, 212, 0.22) 0%, rgba(56, 86, 142, 0.06) 48%, transparent 72%)',
-            top: -160,
-            left: -130,
-            filter: 'blur(56px)',
-          }}
-        />
-        <motion.div
-          animate={{ x: [18, -22, 18], y: [14, -18, 14], opacity: [0.16, 0.26, 0.16] }}
-          transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
-          style={{
-            position: 'absolute',
-            width: 460,
-            height: 460,
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(139, 152, 218, 0.18) 0%, transparent 70%)',
-            bottom: -140,
-            right: -120,
-            filter: 'blur(60px)',
+            background: 'radial-gradient(circle, rgba(56, 184, 204, 0.08) 0%, transparent 70%)',
+            top: -120,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            filter: 'blur(48px)',
           }}
         />
       </div>
@@ -378,7 +364,7 @@ const Login = () => {
                 gap: 20,
               }}
             >
-              <LumaSpin size={68} stroke={2.8} duration={2.35} variant="dark" />
+              <LumaSpin size={62} stroke={3} duration={2.45} variant="dark" />
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: 15.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.01em' }}>
                   {bioLoading ? 'Verifying biometrics' : googleLoading ? 'Connecting with Google' : 'Verifying credentials'}
@@ -465,66 +451,26 @@ const Login = () => {
           )}
         </AnimatePresence>
 
-        {/* Poised Circular Brand Medallion with Precision SVG Arc */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '26px' }}>
-          <div style={{ width: 88, height: 88, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-            <svg width="88" height="88" viewBox="0 0 88 88" style={{ position: 'absolute', inset: 0 }}>
-              <defs>
-                <linearGradient id="evo-login-arc" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="rgba(255,255,255,0)" />
-                  <stop offset="60%" stopColor="rgba(186,208,240,0.45)" />
-                  <stop offset="100%" stopColor="rgba(241,245,249,0.85)" />
-                </linearGradient>
-              </defs>
-              <circle cx="44" cy="44" r="40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1.2" />
-              <motion.circle
-                cx="44"
-                cy="44"
-                r="40"
-                fill="none"
-                stroke="url(#evo-login-arc)"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeDasharray="68 184"
-                animate={{ rotate: 360 }}
-                transition={{ duration: 6.5, repeat: Infinity, ease: 'linear' }}
-                style={{ transformOrigin: '44px 44px' }}
-              />
-            </svg>
-            <motion.div
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: '50%',
-                background: 'linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.025))',
-                border: '1px solid rgba(255,255,255,0.12)',
-                padding: 13,
-                boxSizing: 'border-box',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.14)',
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-            >
-              <motion.div
-                animate={{ x: ['-150%', '220%'] }}
-                transition={{ duration: 4.2, repeat: Infinity, repeatDelay: 2.2, ease: [0.4, 0, 0.2, 1] }}
-                style={{
-                  position: 'absolute',
-                  inset: -8,
-                  width: '42%',
-                  background: 'linear-gradient(105deg, transparent 20%, rgba(255,255,255,0.16) 50%, transparent 80%)',
-                  transform: 'skewX(-18deg)',
-                  pointerEvents: 'none',
-                }}
-              />
-              <img src="/ev_logo.png" alt="Evorise Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', position: 'relative', zIndex: 1 }} />
-            </motion.div>
-          </div>
+        {/* Crisp Vector Brand Squircle (zero skewed sheen cuts, zero black-on-dark logo) */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '28px' }}>
+          <motion.div
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+            style={{
+              width: 68,
+              height: 68,
+              borderRadius: 20,
+              background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.02) 100%)',
+              border: '1px solid rgba(255, 255, 255, 0.11)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 16px 36px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+              marginBottom: 18,
+            }}
+          >
+            <EvoriseMark size={38} theme="dark" />
+          </motion.div>
 
           <h1 style={{ margin: 0, fontSize: '21.5px', fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.025em' }}>
             Evorise <span style={{ color: 'rgba(186, 208, 240, 0.78)', fontWeight: 500 }}>Workspace</span>
