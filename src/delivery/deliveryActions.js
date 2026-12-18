@@ -361,6 +361,22 @@ export async function reassignDeliverableStage(deliverable, stageKey, newOwnerId
 }
 
 /**
+ * Rename a deliverable's title (Admin/Manager) and immediately sync the new name to EvoBoard & My Day.
+ */
+export async function renameDeliverable(deliverable, newTitle) {
+  const clean = String(newTitle || '').trim();
+  if (!deliverable?.id || !clean) return deliverable;
+  const now = Date.now();
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    title: clean,
+    updatedAt: now,
+  });
+  const updated = { ...deliverable, title: clean, updatedAt: now };
+  await syncActiveStageTask(updated);
+  return updated;
+}
+
+/**
  * Skip an entire deliverable for this month with a logged reason.
  */
 export async function skipDeliverable(deliverable, reason = 'Skipped by Admin') {

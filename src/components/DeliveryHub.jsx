@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Edit3,
   ExternalLink,
   FastForward,
   Layers,
@@ -47,6 +48,7 @@ import {
   loadDeliveryConfig,
   performStageAction,
   reassignDeliverableStage,
+  renameDeliverable,
   saveDeliveryConfig,
   skipDeliverable,
 } from '../delivery/deliveryActions';
@@ -116,6 +118,8 @@ export default function DeliveryHub() {
   const [workLinkInput, setWorkLinkInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [feedbackInput, setFeedbackInput] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Add-On Modal
@@ -352,6 +356,8 @@ export default function DeliveryHub() {
     setWorkLinkInput(activeStage?.workLink || '');
     setNotesInput(activeStage?.notes || '');
     setFeedbackInput('');
+    setEditingTitle(false);
+    setTitleDraft(deliv.title || '');
   };
 
   const handleStageAction = async (deliv, stageKey, action) => {
@@ -1179,15 +1185,63 @@ export default function DeliveryHub() {
               style={{ padding: '10px 16px 12px', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}
             >
               <div style={{ width: '38px', height: '4px', borderRadius: '999px', background: '#CBD5E1', margin: '0 auto 8px' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeModalDeliv.clientName}</div>
-                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{activeModalDeliv.title}</div>
+                  {editingTitle && isManager ? (
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                      <input
+                        type="text"
+                        value={titleDraft}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Enter' && titleDraft.trim()) {
+                            await renameDeliverable(activeModalDeliv, titleDraft);
+                            setEditingTitle(false);
+                            showToast('Task name updated & synced to EvoBoard');
+                          }
+                        }}
+                        style={{ flex: 1, padding: '6px 9px', borderRadius: '8px', border: '1.5px solid #0066CC', fontSize: '14px', fontWeight: 700, minWidth: 0 }}
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!titleDraft.trim()) return;
+                          await renameDeliverable(activeModalDeliv, titleDraft);
+                          setEditingTitle(false);
+                          showToast('Task name updated & synced to EvoBoard');
+                        }}
+                        style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#0066CC', color: '#FFF', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {activeModalDeliv.title}
+                      </div>
+                      {isManager && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTitleDraft(activeModalDeliv.title || '');
+                            setEditingTitle(true);
+                          }}
+                          title="Rename task"
+                          style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', borderRadius: '7px', padding: '4px 6px', display: 'inline-flex', alignItems: 'center', cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveModalDeliv(null)}
-                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
                 >
                   <X size={16} />
                 </button>
