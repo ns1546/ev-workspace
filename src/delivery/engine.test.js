@@ -12,6 +12,8 @@ import {
   computeRisk,
   computePace,
   replanAfterDelay,
+  computeTeamLoad,
+  summarizeDelayReasons,
 } from './engine';
 import { DEFAULT_PIPELINE_TEMPLATES, inferTemplateId, normalizeWorkUrl } from './templates';
 
@@ -156,5 +158,38 @@ describe('Delivery Engine', () => {
   it('returns non-empty working days even when all weekdays are marked off', () => {
     const days = getWorkingDaysInCycle('2026-12', { weeklyOffDays: [0, 1, 2, 3, 4, 5, 6], customOffDates: [] });
     expect(days.length).toBe(31);
+  });
+
+  it('computes per-user team load, overload flags, and busy blocks', () => {
+    const [d1, d2, d3] = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Salon' },
+      service: { id: 's1', name: 'Video', quantity: 3, stageOwners: { script: 'u1' } },
+      cycle: '2026-12',
+    });
+    const users = [
+      { id: 'u1', name: 'Cameraman' },
+      { id: 'u2', name: 'Editor' },
+    ];
+    const busyBlocks = [
+      { id: 'b1', userId: 'u1', startDate: '2026-12-18', endDate: '2026-12-20', reason: 'Outdoor shoot' },
+    ];
+    const load = computeTeamLoad([d1, d2, d3], users, busyBlocks, new Date(2026, 11, 18, 12, 0));
+    const cam = load.find((l) => l.user.id === 'u1');
+    const ed = load.find((l) => l.user.id === 'u2');
+    expect(cam.activeCount).toBe(3);
+    expect(cam.isBusyToday).toBe(true);
+    expect(cam.loadStatus).toBe('overloaded');
+    expect(ed.activeCount).toBe(0);
+    expect(ed.loadStatus).toBe('available');
+  });
+
+  it('summarizes delay reasons and percentages accurately', () => {
+    const summary = summarizeDelayReasons([
+      { delayLog: [{ category: 'Team member busy', shiftDays: 2 }, { category: 'Editing taking longer', shiftDays: 1 }] },
+      { delayLog: [{ category: 'Team member busy', shiftDays: 3 }] },
+    ]);
+    expect(summary.totalDelays).toBe(3);
+    expect(summary.totalShiftDays).toBe(6);
+    expect(summary.breakdown[0]).toEqual({ category: 'Team member busy', count: 2, percent: 67 });
   });
 });

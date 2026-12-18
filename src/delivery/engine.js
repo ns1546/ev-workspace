@@ -414,3 +414,102 @@ export function replanAfterDelay(deliverable, stageKey, shiftDays, offConfig = D
     pushesPastMonth,
   };
 }
+
+/**
+ * Compute per-person workload & overload status across active stages.
+ */
+export function computeTeamLoad(deliverables = [], users = [], busyBlocks = [], today = new Date()) {
+  const todayStr = toDateStr(today);
+  const byUser = new Map();
+
+  users.forEach((u) => {
+    const activeBusy = (busyBlocks || []).filter(
+      (b) => b.userId === u.id && b.endDate >= todayStr
+    );
+    const isBusyToday = activeBusy.some((b) => b.startDate <= todayStr && b.endDate >= todayStr);
+    byUser.set(u.id, {
+      user: u,
+      activeCount: 0,
+      overdueCount: 0,
+      estDays: 0,
+      stages: [],
+      busyBlocks: activeBusy,
+      isBusyToday,
+      loadStatus: 'available', // available | normal | heavy | overloaded
+    });
+  });
+
+  deliverables.forEach((d) => {
+    if (d.status === 'published' || d.status === 'skipped') return;
+    const activeSt =
+      (d.stages || []).find((s) => s.key === d.currentStage) ||
+      (d.stages || []).find((s) => s.status === 'active' || s.status === 'pending_verify');
+    if (!activeSt || !activeSt.ownerId) return;
+    const entry = byUser.get(activeSt.ownerId);
+    if (!entry) return;
+
+    entry.activeCount += 1;
+    entry.estDays += Number(activeSt.durationDays) || 1;
+    if (activeSt.dueDate && activeSt.dueDate < todayStr) {
+      entry.overdueCount += 1;
+    }
+    entry.stages.push({
+      deliverableId: d.id,
+      deliverableTitle: d.title,
+      clientName: d.clientName,
+      stageKey: activeSt.key,
+      stageLabel: activeSt.label,
+      dueDate: activeSt.dueDate,
+      status: activeSt.status,
+    });
+  });
+
+  const result = Array.from(byUser.values()).map((entry) => {
+    let loadStatus = 'available';
+    if (entry.estDays >= 8 || entry.overdueCount >= 2 || (entry.isBusyToday && entry.activeCount >= 2)) {
+      loadStatus = 'overloaded';
+    } else if (entry.estDays >= 5 || entry.overdueCount >= 1) {
+      loadStatus = 'heavy';
+    } else if (entry.activeCount > 0) {
+      loadStatus = 'normal';
+    }
+    return { ...entry, loadStatus };
+  });
+
+  // Sort: overloaded first, then by activeCount desc
+  const rank = { overloaded: 0, heavy: 1, normal: 2, available: 3 };
+  result.sort((a, b) => {
+    if (rank[a.loadStatus] !== rank[b.loadStatus]) return rank[a.loadStatus] - rank[b.loadStatus];
+    return b.activeCount - a.activeCount;
+  });
+  return result;
+}
+
+/**
+ * Aggregate delay reasons across a month's deliverables for the Month-End Gap Report.
+ */
+export function summarizeDelayReasons(deliverables = []) {
+  const counts = {};
+  let totalDelays = 0;
+  let totalShiftDays = 0;
+
+  deliverables.forEach((d) => {
+    (d.delayLog || []).forEach((entry) => {
+      totalDelays += 1;
+      totalShiftDays += Number(entry.shiftDays) || 0;
+      const cat = entry.category || 'Other';
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+  });
+
+  const breakdown = Object.entries(counts)
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: totalDelays > 0 ? Math.round((count / totalDelays) * 100) : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return { totalDelays, totalShiftDays, breakdown };
+}
+

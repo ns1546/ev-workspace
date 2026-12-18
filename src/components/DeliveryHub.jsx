@@ -24,12 +24,17 @@ import { canEditPage, isUserAdmin } from '../utils/permissions';
 import {
   computePace,
   computeRisk,
+  computeTeamLoad,
   formatCycle,
   formatCycleLabel,
   getNextCycle,
   getPrevCycle,
+  summarizeDelayReasons,
   toDateStr,
 } from '../delivery/engine';
+import DelayReportSheet from '../delivery/DelayReportSheet';
+import TeamLoadPanel from '../delivery/TeamLoadPanel';
+import ClientRoadmapPanel from '../delivery/ClientRoadmapPanel';
 import {
   DEFAULT_OFF_CONFIG,
   DEFAULT_PIPELINE_TEMPLATES,
@@ -106,6 +111,7 @@ export default function DeliveryHub() {
   // Modals / Bottom Sheets
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [activeModalDeliv, setActiveModalDeliv] = useState(null); // deliverable being inspected/submitted
+  const [delayTarget, setDelayTarget] = useState(null); // { deliverable, stageKey }
   const [workLinkInput, setWorkLinkInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [feedbackInput, setFeedbackInput] = useState('');
@@ -203,6 +209,17 @@ export default function DeliveryHub() {
   const overallPace = useMemo(
     () => computePace(visibleDeliverables, cycle, now, offConfig),
     [visibleDeliverables, cycle, now, offConfig]
+  );
+
+  // Team workload & delay root-cause analytics (Phase 2)
+  const teamLoad = useMemo(
+    () => computeTeamLoad(deliverables, users, offConfig.busyBlocks || [], now),
+    [deliverables, users, offConfig.busyBlocks, now]
+  );
+
+  const delaySummary = useMemo(
+    () => summarizeDelayReasons(visibleDeliverables),
+    [visibleDeliverables]
   );
 
   // Urgent action items for "Today" tab
@@ -451,11 +468,14 @@ export default function DeliveryHub() {
         { key: 'today', label: `Today (${actionItems.length})` },
         { key: 'clients', label: `Clients (${clientSummaries.length})` },
         { key: 'pipeline', label: 'Pipeline' },
+        { key: 'team', label: 'Team Load' },
+        { key: 'roadmaps', label: 'Roadmaps' },
         { key: 'gap', label: 'Gap Report' },
       ]
     : [
         { key: 'today', label: `My Stages (${actionItems.length})` },
         { key: 'pipeline', label: 'Pipeline' },
+        { key: 'team', label: 'My Availability' },
       ];
 
   const paceBadge = getPaceBadge(overallPace.status);
@@ -537,19 +557,41 @@ export default function DeliveryHub() {
           )}
         </div>
 
-        {/* Segmented Tabs */}
-        <div className="evo-seg-bar" style={{ margin: 0 }}>
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              className={`evo-seg-btn ${activeTab === t.key ? 'active' : ''}`}
-              onClick={() => setActiveTab(t.key)}
-              style={{ fontSize: isMobile ? '12px' : '13px', padding: '7px 6px' }}
-            >
-              {t.label}
-            </button>
-          ))}
+        {/* Horizontally Scrollable Pill Tabs (clean on any screen width) */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '6px',
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            paddingBottom: '2px',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {tabs.map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                style={{
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
+                  padding: '8px 13px',
+                  borderRadius: '11px',
+                  border: active ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                  background: active ? '#0066CC' : '#FFFFFF',
+                  color: active ? '#FFFFFF' : '#334155',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
 
         {toastMsg && (
@@ -732,9 +774,19 @@ export default function DeliveryHub() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          setDelayTarget({ deliverable, stageKey: stage.key });
+                        }}
+                        style={{ padding: '9px 11px', borderRadius: '10px', border: '1px solid #FED7AA', background: '#FFF7ED', color: '#C2410C', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Delay
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
                           handleStageAction(deliverable, stage.key, 'skip');
                         }}
-                        style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#475569', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                        style={{ padding: '9px 11px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#475569', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
                       >
                         <FastForward size={13} /> Skip
                       </button>
@@ -881,7 +933,37 @@ export default function DeliveryHub() {
           </>
         )}
 
-        {/* TAB 4: MONTH-END GAP REPORT */}
+        {/* TAB 4: TEAM LOAD & BUSY AVAILABILITY */}
+        {activeTab === 'team' && (
+          <TeamLoadPanel
+            teamLoad={canViewAllClients ? teamLoad : teamLoad.filter((t) => t.user.id === currentUser?.uid)}
+            users={users}
+            offConfig={offConfig}
+            onConfigChange={setOffConfig}
+            isManager={isManager}
+            currentUser={currentUser}
+            userData={userData}
+            onSelectDeliverable={(id) => {
+              const found = deliverables.find((d) => d.id === id);
+              if (found) openDeliverableModal(found);
+            }}
+          />
+        )}
+
+        {/* TAB 5: CLIENT ROADMAPS */}
+        {activeTab === 'roadmaps' && canViewAllClients && (
+          <ClientRoadmapPanel
+            clients={clients}
+            cycle={cycle}
+            offConfig={offConfig}
+            isManager={isManager}
+            currentUser={currentUser}
+            userData={userData}
+            onToast={showToast}
+          />
+        )}
+
+        {/* TAB 6: MONTH-END GAP REPORT */}
         {activeTab === 'gap' && canViewAllClients && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px 16px', boxShadow: '0 1px 4px rgba(15,23,42,0.05)' }}>
@@ -892,6 +974,21 @@ export default function DeliveryHub() {
                 {overallPace.workingDaysLeft} working days left · {overallPace.remaining} deliverables still owed across clients.
               </div>
             </div>
+
+            {delaySummary.totalDelays > 0 && (
+              <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px 16px', boxShadow: '0 1px 4px rgba(15,23,42,0.05)' }}>
+                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#C2410C', marginBottom: '8px' }}>
+                  Delay Root-Causes ({delaySummary.totalDelays} delays · +{delaySummary.totalShiftDays}d shifted)
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {delaySummary.breakdown.map((b) => (
+                    <span key={b.category} style={{ fontSize: '11.5px', fontWeight: 700, background: '#FFF7ED', color: '#C2410C', padding: '4px 9px', borderRadius: '8px' }}>
+                      {b.category}: {b.count} ({b.percent}%)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {clientSummaries
               .filter((s) => s.pace.committed > 0)
@@ -1330,6 +1427,22 @@ export default function DeliveryHub() {
             </button>
           </form>
         </div>
+      )}
+
+      {/* DELAY REPORT & AUTO RE-PLAN SHEET */}
+      {delayTarget && (
+        <DelayReportSheet
+          deliverable={delayTarget.deliverable}
+          stageKey={delayTarget.stageKey}
+          offConfig={offConfig}
+          teamLoad={teamLoad}
+          isManager={isManager}
+          currentUser={currentUser}
+          userData={userData}
+          sendNotification={sendNotification}
+          onClose={() => setDelayTarget(null)}
+          onDone={showToast}
+        />
       )}
 
       {/* ADMIN OFF-DAY MANAGER MODAL */}

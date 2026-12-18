@@ -16,6 +16,7 @@ import {
   buildCycleDeliverables,
   computeRisk,
   makeStageTaskId,
+  replanAfterDelay,
   toDateStr,
 } from './engine';
 import { DEFAULT_OFF_CONFIG, getTemplateById, inferTemplateId, normalizeWorkUrl } from './templates';
@@ -31,12 +32,13 @@ export async function loadDeliveryConfig() {
       return {
         weeklyOffDays: Array.isArray(data.weeklyOffDays) ? data.weeklyOffDays : [],
         customOffDates: Array.isArray(data.customOffDates) ? data.customOffDates : [],
+        busyBlocks: Array.isArray(data.busyBlocks) ? data.busyBlocks : [],
       };
     }
   } catch (err) {
     console.warn('[Delivery] loadDeliveryConfig failed:', err?.message);
   }
-  return { ...DEFAULT_OFF_CONFIG };
+  return { ...DEFAULT_OFF_CONFIG, busyBlocks: [] };
 }
 
 export async function saveDeliveryConfig(offConfig, updatedBy = 'Admin') {
@@ -45,6 +47,7 @@ export async function saveDeliveryConfig(offConfig, updatedBy = 'Admin') {
     {
       weeklyOffDays: Array.isArray(offConfig.weeklyOffDays) ? offConfig.weeklyOffDays : [],
       customOffDates: Array.isArray(offConfig.customOffDates) ? offConfig.customOffDates : [],
+      busyBlocks: Array.isArray(offConfig.busyBlocks) ? offConfig.busyBlocks : [],
       updatedAt: Date.now(),
       updatedBy,
     },
@@ -378,3 +381,107 @@ export async function skipDeliverable(deliverable, reason = 'Skipped by Admin') 
     }
   }
 }
+
+/**
+ * Report a real-world delay on a stage, auto-replan downstream stages, log reason, and notify affected owners.
+ */
+export async function reportStageDelay({
+  deliverable,
+  stageKey,
+  shiftDays,
+  category,
+  reason = '',
+  offConfig,
+  byUid = null,
+  byName = 'Team',
+  sendNotification,
+}) {
+  const cfg = offConfig || (await loadDeliveryConfig());
+  const { updated, newPublishDate, pushesPastMonth } = replanAfterDelay(
+    deliverable,
+    stageKey,
+    shiftDays,
+    cfg
+  );
+
+  const now = Date.now();
+  const delayEntry = {
+    stage: stageKey,
+    category: category || 'Other',
+    reason: String(reason || '').trim(),
+    shiftDays: Math.max(1, parseInt(shiftDays, 10) || 1),
+    oldPublishDate: deliverable.publishDate || '',
+    newPublishDate,
+    pushesPastMonth,
+    byUid,
+    byName,
+    at: now,
+  };
+
+  const nextDelayLog = [...(deliverable.delayLog || []), delayEntry];
+  const nextRisk = computeRisk(updated, new Date());
+
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages: updated.stages,
+    publishDate: newPublishDate,
+    risk: nextRisk,
+    delayLog: nextDelayLog,
+    updatedAt: now,
+  });
+
+  const finalDoc = {
+    ...updated,
+    risk: nextRisk,
+    delayLog: nextDelayLog,
+    updatedAt: now,
+  };
+  await syncActiveStageTask(finalDoc);
+
+  if (sendNotification) {
+    const stageObj = (updated.stages || []).find((s) => s.key === stageKey);
+    sendNotification({
+      title: `Delay Re-planned: ${deliverable.clientName}`,
+      body: `${deliverable.title} (${stageObj?.label || stageKey}) shifted +${delayEntry.shiftDays}d — ${delayEntry.category}.${pushesPastMonth ? ' ⚠️ Moves past month end!' : ''}`,
+      module: 'delivery',
+      targetUid: 'admin',
+      type: 'warning',
+    });
+
+    // Notify downstream stage owners
+    const idx = (updated.stages || []).findIndex((s) => s.key === stageKey);
+    const notified = new Set([byUid]);
+    for (let i = idx + 1; i < (updated.stages || []).length; i++) {
+      const st = updated.stages[i];
+      if (st.ownerId && !notified.has(st.ownerId)) {
+        notified.add(st.ownerId);
+        sendNotification({
+          title: `Schedule Shifted: ${deliverable.clientName}`,
+          body: `${deliverable.title} — your "${st.label}" step moved to ${st.dueDate} (${delayEntry.category}).`,
+          module: 'delivery',
+          targetUid: st.ownerId,
+          type: 'info',
+        });
+      }
+    }
+  }
+
+  return { deliverable: finalDoc, newPublishDate, pushesPastMonth };
+}
+
+/**
+ * Save or update a client's strategic roadmap in `client_roadmaps/{clientId}`.
+ */
+export async function saveClientRoadmap(clientId, roadmapData, updatedBy = 'Admin') {
+  if (!clientId) return;
+  await setDoc(
+    doc(db, 'client_roadmaps', clientId),
+    {
+      ...roadmapData,
+      clientId,
+      updatedAt: Date.now(),
+      updatedBy,
+    },
+    { merge: true }
+  );
+}
+
