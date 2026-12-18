@@ -82,7 +82,8 @@ export async function syncActiveStageTask(deliverable) {
     }
   }
 
-  if (!activeStage || deliverable.status === 'published' || deliverable.status === 'skipped') return;
+  // Only push active stage to EvoBoard/tasks once an owner is assigned (keeps EvoBoard clutter-free)
+  if (!activeStage || !activeStage.ownerId || deliverable.status === 'published' || deliverable.status === 'skipped') return;
 
   const taskId = makeStageTaskId(deliverable.id, activeStage.key);
   const taskName = `[${deliverable.clientName}] ${deliverable.title} — ${activeStage.label}`;

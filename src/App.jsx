@@ -86,7 +86,6 @@ import DynamicIsland from './components/DynamicIsland';
 import GlobalHotkeys from './components/GlobalHotkeys';
 import InstallAppPrompt from './components/InstallAppPrompt';
 import AppUpdatePrompt from './components/AppUpdatePrompt';
-import DeliveryHub from './components/DeliveryHub';
 import DeliverySyncService from './delivery/DeliverySyncService';
 import { APP_VERSION } from './utils/appVersion';
 import LinkHub from './components/LinkHub';
@@ -180,7 +179,7 @@ const App = () => {
 
   const pageTitles = {
     dashboard: 'Dashboard', myday: 'My Day', evonotes: 'Evo Notes',
-    clients: 'Clients & Services', evoboard: 'EvoBoard', delivery: 'Delivery Hub', instant: 'Instant Work',
+    clients: 'Clients & Services', evoboard: 'EvoBoard', instant: 'Instant Work',
     team: 'Team Directory', calendar: 'Calendar', meetings: 'Meetings',
     whatsapp: 'WhatsApp Chat', mailbox: 'Evorise Mail',
     notifications: 'Notifications', sessionlogs: 'System Audits',
@@ -190,7 +189,7 @@ const App = () => {
     linkhub: 'Link Hub', alarms: 'Work Alarms',
   };
   // Pages that need full-height zero-padding on mobile
-  const fullHeightPages = ['whatsapp', 'evonotes', 'myday', 'noticeboard', 'meetings', 'performance', 'alarms', 'delivery'];
+  const fullHeightPages = ['whatsapp', 'evonotes', 'myday', 'noticeboard', 'meetings', 'performance', 'alarms'];
 
   const userRole = userData?.role || 'Employee';
   const isAdmin = userRole === 'Admin' || userRole === 'Administrator' || userRole === 'Partner';
@@ -266,10 +265,11 @@ const App = () => {
         notes: 'evonotes',
         notices: 'noticeboard',
         home: 'dashboard',
-        delivery_hub: 'delivery',
-        roadmap: 'delivery',
-        roadmaps: 'delivery',
-        ideas: 'delivery',
+        delivery: 'evoboard',
+        delivery_hub: 'evoboard',
+        roadmap: 'evoboard',
+        roadmaps: 'evoboard',
+        ideas: 'evoboard',
       };
       const resolved = map[k] || k;
       return VALID_MENUS.has(resolved) ? resolved : 'dashboard';
@@ -426,7 +426,6 @@ const App = () => {
           {hasPageAccess(userData, 'evonotes') && <MenuButton icon={<FileText size={18} />} label="Evo Notes" isActive={activeMenu === 'evonotes'} onClick={() => setActiveMenu('evonotes')} badge={badges['evonotes'] > 0 ? badges['evonotes'] : null} isCollapsed={isSidebarCollapsed} />}
           {hasPageAccess(userData, 'clients') && <MenuButton icon={<Building2 size={18} />} label="Clients & Services" isActive={activeMenu === 'clients'} onClick={() => setActiveMenu('clients')} badge={badges['clients'] > 0 ? badges['clients'] : null} isCollapsed={isSidebarCollapsed} />}
           {hasPageAccess(userData, 'evoboard') && <MenuButton icon={<Briefcase size={18} />} label="Evo Board" isActive={activeMenu === 'evoboard'} onClick={() => setActiveMenu('evoboard')} badge={badges['evoboard'] > 0 ? badges['evoboard'] : null} isCollapsed={isSidebarCollapsed} />}
-          {hasPageAccess(userData, 'delivery') && <MenuButton icon={<Layers size={18} />} label="Delivery Hub" isActive={activeMenu === 'delivery'} onClick={() => setActiveMenu('delivery')} isCollapsed={isSidebarCollapsed} />}
           {hasPageAccess(userData, 'instant') && <MenuButton icon={<CheckSquare size={18} />} label="Instant Work" isActive={activeMenu === 'instant'} onClick={() => setActiveMenu('instant')} badge={badges['instant'] > 0 ? badges['instant'] : null} isCollapsed={isSidebarCollapsed} />}
           {hasPageAccess(userData, 'devicesync') && <MenuButton icon={<Laptop size={18} />} label="PC & Mobile Link" isActive={activeMenu === 'devicesync'} onClick={() => setActiveMenu('devicesync')} isCollapsed={isSidebarCollapsed} />}
           
@@ -687,7 +686,6 @@ const App = () => {
                 {activeMenu === 'evonotes' && <EvoNotes />}
                 {activeMenu === 'clients' && <ClientManagement />}
                 {activeMenu === 'evoboard' && <EvoBoard />}
-                {activeMenu === 'delivery' && <DeliveryHub />}
                 {activeMenu === 'meetings' && <Meetings />}
                 {activeMenu === 'whatsapp' && <WhatsApp />}
                 {activeMenu === 'mailbox' && <Mailbox />}
@@ -854,12 +852,6 @@ const App = () => {
                   <span className="mob-hub-tile__label">EvoBoard</span>
                 </button>
               )}
-              {hasPageAccess(userData, 'delivery') && (
-                <button className={`mob-hub-tile ${activeMenu === 'delivery' ? 'active' : ''}`} onClick={() => mobileNavNavigate('delivery')}>
-                  <div className="mob-hub-tile__icon" style={{ background: 'rgba(175,82,222,0.14)', color: '#AF52DE' }}><Layers size={20} /></div>
-                  <span className="mob-hub-tile__label">Delivery</span>
-                </button>
-              )}
               {hasPageAccess(userData, 'clients') && (
                 <button className={`mob-hub-tile ${activeMenu === 'clients' ? 'active' : ''}`} onClick={() => mobileNavNavigate('clients')}>
                   <div className="mob-hub-tile__icon" style={{ background: 'rgba(255,104,32,0.12)', color: '#FF6820' }}><Building2 size={20} /></div>
@@ -989,17 +981,6 @@ const App = () => {
                     label="EvoBoard" 
                     badge={badges?.evoboard > 0 ? badges.evoboard : null}
                     onClick={() => mobileNavNavigate('evoboard')} 
-                  />
-                )}
-                {hasPageAccess(userData, 'delivery') && (
-                  <MobileMoreItem
-                    id="tasks-delivery"
-                    isActive={activeMenu === 'delivery'}
-                    icon={<Layers size={18} />}
-                    iconBg="rgba(175,82,222,0.14)"
-                    iconColor="#AF52DE"
-                    label="Delivery Hub (Monthly)"
-                    onClick={() => mobileNavNavigate('delivery')}
                   />
                 )}
                 <MobileMoreItem 

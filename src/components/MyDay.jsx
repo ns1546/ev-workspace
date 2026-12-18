@@ -10,6 +10,7 @@ import Pagination from './Pagination';
 import Linkify from './Linkify';
 import MobileExpandableText from './MobileExpandableText';
 import AutoGrowTextarea from './AutoGrowTextarea';
+import MyDayStagesSection from '../delivery/MyDayStagesSection';
 import { useIsMobile } from '../hooks/useIsMobile';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
@@ -438,6 +439,11 @@ const MyDay = () => {
             <option value="oldest">Oldest First</option>
           </select>
         </div>
+
+        {/* ── Grouped Multi-Stage Production Tasks ─────── */}
+        {!historyMode && (
+          <MyDayStagesSection users={users} onToast={showMyDayToast} />
+        )}
 
         {/* ── Task List ────────────────────────────────── */}
         <div style={{ paddingBottom:100 }}>

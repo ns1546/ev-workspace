@@ -188,13 +188,25 @@ export function buildCycleDeliverables({
     template ||
     getTemplateById(service.templateId || inferTemplateId(service.name), customTemplates);
 
+  const stageDefs =
+    Array.isArray(service.customStages) && service.customStages.length > 0
+      ? service.customStages.map((s, idx) => ({
+          key: s.key || `stage_${idx + 1}`,
+          label: s.label || `Stage ${idx + 1}`,
+          role: s.role || 'Team',
+          durationDays: Number(s.durationDays) || 1,
+          needsVerify: Boolean(s.needsVerify),
+          defaultOwnerId: s.ownerId || null,
+        }))
+      : resolvedTemplate.stages;
+
   const publishDates = schedulePublishDates(cycle, qty, offConfig);
   const stageOwners = service.stageOwners || {};
 
   return publishDates.map((pubDate, idx) => {
     const seq = idx + 1;
     const id = makeDeliverableId(client.id, service.id, cycle, seq);
-    const stages = backScheduleStages(pubDate, resolvedTemplate.stages, offConfig, stageOwners);
+    const stages = backScheduleStages(pubDate, stageDefs, offConfig, stageOwners);
     return {
       id,
       clientId: client.id,

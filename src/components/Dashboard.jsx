@@ -7,7 +7,6 @@ import { Briefcase, CheckSquare, Users, CheckCircle, Activity, BarChart2, PieCha
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend } from 'recharts';
 import useIsMobile from '../hooks/useIsMobile';
 import MobileWorkspaceIntelligence from './MobileWorkspaceIntelligence';
-import DeliveryPulseChip from '../delivery/DeliveryPulseChip';
 import '../index.css';
 
 const Dashboard = () => {
@@ -112,9 +111,6 @@ const Dashboard = () => {
         {/* ── TAB 1: INTELLIGENT OVERVIEW ────────────────── */}
         {(!isAdmin || activeTab === 'overview') && (
           <>
-            {/* Delivery OS Live Pulse */}
-            <DeliveryPulseChip />
-
             {/* Smart Workspace Intelligence Card */}
             <MobileWorkspaceIntelligence
               tasks={myTasks}

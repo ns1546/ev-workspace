@@ -90,7 +90,7 @@ function getPaceBadge(status) {
   }
 }
 
-export default function DeliveryHub() {
+export default function DeliveryHub({ embedded = false, initialTab = 'today', lockedClientId = null }) {
   const { currentUser, userData } = useAuth();
   const { sendNotification } = useNotifications();
   const isMobile = useIsMobile();
@@ -102,7 +102,11 @@ export default function DeliveryHub() {
   const canViewAllClients = isManager || canEditPage(userData, 'delivery');
 
   const [cycle, setCycle] = useState(() => formatCycle(new Date()));
-  const [activeTab, setActiveTab] = useState('today'); // today | clients | pipeline | gap
+  const [activeTab, setActiveTab] = useState(initialTab); // today | clients | pipeline | team | roadmaps | ideas | gap
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const [deliverables, setDeliverables] = useState([]);
   const [clients, setClients] = useState([]);
   const [users, setUsers] = useState([]);
@@ -203,15 +207,18 @@ export default function DeliveryHub() {
     return map;
   }, [users]);
 
-  // Scope deliverables based on Admin/Manager vs Employee permission
+  // Scope deliverables based on Admin/Manager vs Employee permission (plus optional lockedClientId)
   const visibleDeliverables = useMemo(() => {
-    if (canViewAllClients) return deliverables;
+    const base = lockedClientId
+      ? deliverables.filter((d) => d.clientId === lockedClientId)
+      : deliverables;
+    if (canViewAllClients) return base;
     const uid = currentUser?.uid;
     if (!uid) return [];
-    return deliverables.filter((d) =>
+    return base.filter((d) =>
       (d.stages || []).some((s) => s.ownerId === uid)
     );
-  }, [deliverables, canViewAllClients, currentUser?.uid]);
+  }, [deliverables, canViewAllClients, currentUser?.uid, lockedClientId]);
 
   // Overall month pace
   const overallPace = useMemo(
@@ -497,8 +504,9 @@ export default function DeliveryHub() {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: '100%',
-        overflow: 'hidden',
+        height: embedded ? 'auto' : '100%',
+        minHeight: embedded ? '60vh' : 0,
+        overflow: embedded ? 'visible' : 'hidden',
         background: isMobile ? '#F2F2F7' : 'transparent',
       }}
     >

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, writeBatch, addDoc, query } from 'firebase/firestore';
-import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles } from 'lucide-react';
+import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ChevronDown } from 'lucide-react';
+import DeliveryHub from './DeliveryHub';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
@@ -28,8 +29,146 @@ const EvoBoard = () => {
   const [users, setUsers] = useState([]);
   const [clients, setClients] = useState([]);
   
-  const [activeEngineTab, setActiveEngineTab] = useState('Tasks'); // Tasks, Team Status, Client Services
+  const [activeEngineTab, setActiveEngineTab] = useState('Tasks'); // Tasks, Monthly Delivery, Roadmaps, Idea Vault, Team Status, Client Services
+  const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Done, Missed
+
+  const EVO_SECTIONS = useMemo(() => [
+    { key: 'Tasks', label: 'Tasks', desc: 'Daily active, unassigned, done & missed tasks', icon: ListTodo, color: '#0066CC', bg: 'rgba(0,102,204,0.12)' },
+    { key: 'Monthly Delivery', label: 'Monthly Delivery', desc: 'Client monthly promises, stages, delays & gap report', icon: Layers, color: '#AF52DE', bg: 'rgba(175,82,222,0.14)' },
+    { key: 'Roadmaps', label: 'Client Roadmaps', desc: 'Visual strategy, milestones, Done/Not Done & comments', icon: Flag, color: '#0EA5E9', bg: 'rgba(14,165,233,0.14)' },
+    { key: 'Idea Vault', label: 'Idea Vault', desc: 'Capture future reel/campaign ideas & revisit alerts', icon: Lightbulb, color: '#F59E0B', bg: 'rgba(245,158,11,0.14)' },
+    { key: 'Team Status', label: 'Team & Workload', desc: 'Live team status, active load & assignments', icon: UsersIcon, color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
+    { key: 'Client Services', label: 'Client Services', desc: 'Packages & assigned services per client', icon: Briefcase, color: '#FF6820', bg: 'rgba(255,104,32,0.14)' },
+  ], []);
+
+  const currentSection = EVO_SECTIONS.find((s) => s.key === activeEngineTab) || EVO_SECTIONS[0];
+
+  const renderSectionSwitcher = () => {
+    const ActiveIcon = currentSection.icon;
+    return (
+      <>
+        <div style={{ padding: isMobile ? '6px 14px 8px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => setSectionMenuOpen(true)}
+            style={{
+              flex: isMobile ? 1 : 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 14px',
+              borderRadius: '14px',
+              border: '1px solid rgba(15,23,42,0.08)',
+              background: '#FFFFFF',
+              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
+              cursor: 'pointer',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <span style={{ width: '32px', height: '32px', borderRadius: '10px', background: currentSection.bg, color: currentSection.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <ActiveIcon size={17} />
+              </span>
+              <span style={{ textAlign: 'left', minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.15 }}>{currentSection.label}</span>
+                <span style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '210px' }}>{currentSection.desc}</span>
+              </span>
+            </span>
+            <ChevronDown size={18} color="#64748B" style={{ flexShrink: 0 }} />
+          </button>
+        </div>
+
+        {sectionMenuOpen && createPortal(
+          <div
+            onClick={() => setSectionMenuOpen(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15,23,42,0.5)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 10090,
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'center',
+              animation: 'fadeIn 0.16s ease-out',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '480px',
+                maxHeight: '85dvh',
+                background: '#F2F2F7',
+                borderRadius: '24px 24px 0 0',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                boxShadow: '0 -12px 40px rgba(15,23,42,0.22)',
+                animation: 'mobile-page-in 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            >
+              <div style={{ padding: '10px 18px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Workspace</div>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Select a section to open</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSectionMenuOpen(false)}
+                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(36px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {EVO_SECTIONS.map((sec) => {
+                  const Icon = sec.icon;
+                  const active = activeEngineTab === sec.key;
+                  return (
+                    <button
+                      key={sec.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveEngineTab(sec.key);
+                        setCurrentPage(1);
+                        setSectionMenuOpen(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '13px 14px',
+                        borderRadius: '16px',
+                        border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
+                        background: active ? '#FFFFFF' : '#FFFFFF',
+                        boxShadow: active ? `0 4px 16px ${sec.bg}` : '0 1px 4px rgba(15,23,42,0.04)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ width: '42px', height: '42px', borderRadius: '13px', background: sec.bg, color: sec.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Icon size={20} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '15px', fontWeight: 800, color: active ? sec.color : '#0F172A' }}>{sec.label}</div>
+                        <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B', marginTop: '2px' }}>{sec.desc}</div>
+                      </div>
+                      <ChevronRight size={18} color={active ? sec.color : '#CBD5E1'} style={{ flexShrink: 0 }} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      </>
+    );
+  };
   
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -720,6 +859,17 @@ const EvoBoard = () => {
   };
 
   // ── MOBILE RENDER (Tasks Only) ──────────────────────────────
+  if (activeEngineTab === 'Monthly Delivery' || activeEngineTab === 'Roadmaps' || activeEngineTab === 'Idea Vault') {
+    const mappedTab =
+      activeEngineTab === 'Roadmaps' ? 'roadmaps' : activeEngineTab === 'Idea Vault' ? 'ideas' : 'today';
+    return (
+      <div className={isMobile ? 'mob-page' : ''} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: isMobile ? '#F2F2F7' : 'transparent', paddingBottom: isMobile ? '104px' : '24px' }}>
+        {renderSectionSwitcher()}
+        <DeliveryHub embedded initialTab={mappedTab} />
+      </div>
+    );
+  }
+
   if (isMobile && activeEngineTab === 'Tasks') {
     const openDetail = (task) => {
       setMobileDetail(task);
@@ -777,19 +927,8 @@ const EvoBoard = () => {
     return (
       <div className="mob-page" style={{ paddingBottom: 0, display:'flex', flexDirection:'column', flex: 1, minHeight: 0 }}>
 
-        {/* ── Visible 3-Tab View Switcher (Tasks | Team | Services) ── */}
-        <div className="evo-seg-bar" style={{ marginTop: 6, marginBottom: 8 }}>
-          {['Tasks', 'Team Status', 'Client Services'].map(v => (
-            <button
-              key={v}
-              type="button"
-              className={`evo-seg-btn ${activeEngineTab === v ? 'active' : ''}`}
-              onClick={() => { setActiveEngineTab(v); setCurrentPage(1); }}
-            >
-              {v === 'Team Status' ? 'Team' : v === 'Client Services' ? 'Services' : 'Tasks'}
-            </button>
-          ))}
-        </div>
+        {/* ── Single Clean Animated Section Switcher Button ── */}
+        {renderSectionSwitcher()}
 
         {/* ── Executive Workspace Telemetry Card ───────────────── */}
         {(() => {
@@ -1837,6 +1976,9 @@ const EvoBoard = () => {
       )}
 
       {/* TEAM STATUS VIEW */}
+      {/* On mobile when viewing Team Status or Client Services, keep the clean section switcher visible */}
+      {isMobile && renderSectionSwitcher()}
+
       {activeEngineTab === 'Team Status' && (() => {
         const paginatedUsers = users.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
         return (
