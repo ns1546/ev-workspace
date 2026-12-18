@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { isUserAdmin } from '../utils/permissions';
-import { DEFAULT_PIPELINE_TEMPLATES } from '../delivery/templates';
+import { getTemplateById } from '../delivery/templates';
 import { formatCycle, toDateStr } from '../delivery/engine';
 import { createAddOnDeliverable } from '../delivery/deliveryActions';
 import AutoGrowTextarea from './AutoGrowTextarea';
@@ -52,7 +52,7 @@ export default function UnifiedCreateWorkModal() {
   // Step-by-step fields
   const [templateId, setTemplateId] = useState('video');
   const [steps, setSteps] = useState(() =>
-    DEFAULT_PIPELINE_TEMPLATES.video.stages.map((s) => ({ ...s, ownerId: '' }))
+    (getTemplateById('video')?.stages || []).map((s) => ({ ...s, ownerId: '' }))
   );
   const [newStepName, setNewStepName] = useState('');
 
@@ -85,8 +85,8 @@ export default function UnifiedCreateWorkModal() {
 
   const applyTemplate = (tplId) => {
     setTemplateId(tplId);
-    const tpl = DEFAULT_PIPELINE_TEMPLATES[tplId] || DEFAULT_PIPELINE_TEMPLATES.graphic;
-    setSteps(tpl.stages.map((s) => ({ ...s, ownerId: '' })));
+    const tpl = getTemplateById(tplId);
+    setSteps((tpl?.stages || []).map((s) => ({ ...s, ownerId: '' })));
   };
 
   useEffect(() => {
@@ -134,7 +134,7 @@ export default function UnifiedCreateWorkModal() {
     const label = newStepName.trim();
     if (!label) return;
     const key = `step_${Date.now().toString(36)}`;
-    setSteps((prev) => [...prev, { key, label, days: 1, ownerId: '' }]);
+    setSteps((prev) => [...prev, { key, label, durationDays: 1, ownerId: '' }]);
     setNewStepName('');
   };
 
@@ -200,7 +200,8 @@ export default function UnifiedCreateWorkModal() {
           return {
             key,
             label: s.label || `Step ${idx + 1}`,
-            days: Number(s.days) > 0 ? Number(s.days) : 1,
+            durationDays: Number(s.durationDays || s.days) > 0 ? Number(s.durationDays || s.days) : 1,
+            role: s.role || 'Team',
             needsVerify: Boolean(s.needsVerify),
           };
         });
