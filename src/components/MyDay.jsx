@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
-import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, X, Search, AlarmClock, ExternalLink, Link2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2 } from 'lucide-react';
 import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
 import Linkify from './Linkify';
@@ -220,7 +220,7 @@ const MyDay = () => {
          try { 
            const d = typeof t.createdAt === 'number' ? new Date(t.createdAt) : (t.createdAt.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
            if (!isNaN(d.getTime())) tDate = d.toISOString().split('T')[0];
-         } catch(e) {} 
+         } catch { /* ignore invalid date */ } 
        }
        return tDate && tDate < selectedDate;
     });
@@ -233,7 +233,7 @@ const MyDay = () => {
          try { 
            const d = typeof t.createdAt === 'number' ? new Date(t.createdAt) : (t.createdAt.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
            if (!isNaN(d.getTime())) tDate = d.toISOString().split('T')[0];
-         } catch(e) {} 
+         } catch { /* ignore invalid date */ } 
        }
        return tDate === selectedDate;
     });
@@ -268,7 +268,7 @@ const MyDay = () => {
       return msB - msA; // newest fallback
     });
     return combined;
-  }, [previousPendingTasks, todaysTasks, sortBy, searchQuery, historyMode]);
+  }, [myTasks, sortBy, searchQuery, historyMode]);
 
   const paginatedQueue = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -341,7 +341,6 @@ const MyDay = () => {
 
   // ── MOBILE RENDER ───────────────────────────────────────────
   if (isMobile) {
-    const pColor = p => p==='High'?'#FF3B30':p==='Medium'?'#FF9500':p==='Low'?'#34C759':'#8E8E93';
     const pPill  = p => p==='High'?'mob-pill--red':p==='Medium'?'mob-pill--orange':'mob-pill--green';
 
     const openDetail = (task) => {
@@ -351,24 +350,6 @@ const MyDay = () => {
       setMobileDetailOpen(true);
     };
 
-    const quickMarkDone = async (e, task) => {
-      e.stopPropagation();
-      try {
-        await updateDoc(doc(db, 'tasks', task.id), {
-          status: 'Done',
-          completedAt: Date.now()
-        });
-        logActivity?.({ action: 'COMPLETE_TASK', module: 'myday', detail: `Quick completed: ${getTaskDisplayTitle(task)}` });
-      } catch (err) {
-        console.error('Quick complete failed', err);
-      }
-    };
-
-    // Group tasks by priority using the paginated queue
-    const highTasks = paginatedQueue.filter(t => t.priority === 'High'   && t.status !== 'Done');
-    const medTasks  = paginatedQueue.filter(t => t.priority === 'Medium' && t.status !== 'Done');
-    const lowTasks  = paginatedQueue.filter(t => (!t.priority || t.priority === 'Low') && t.status !== 'Done');
-    const doneTasks = paginatedQueue.filter(t => t.status === 'Done');
     const histTasks = paginatedQueue;
 
     const formatDate = (val) => {
@@ -377,11 +358,12 @@ const MyDay = () => {
         const d = typeof val === 'number' ? new Date(val) : (val.toDate ? val.toDate() : new Date(val));
         if (isNaN(d.getTime())) return '';
         return d.toLocaleDateString();
-      } catch(e) { return ''; }
+      } catch { return ''; }
     };
 
-    const totalPendingAll = wizardTasks.length + (historyMode ? 0 : stageWorkCount);
-    const totalDoneAll = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed').length;
+    const totalPendingRegular = myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed' && t.status !== 'pending_edit').length;
+    const totalPendingAll = totalPendingRegular + stageWorkCount;
+    const totalDoneAll = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit').length;
 
     const renderCleanTaskCard = (task) => {
       const dl = getTaskDeadlineInfo(task);

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { db, messaging } from '../firebase';
-import { collection, onSnapshot, addDoc, updateDoc, doc, query, orderBy, limit, serverTimestamp, writeBatch, arrayUnion } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, doc, query, where, orderBy, limit, serverTimestamp, writeBatch, arrayUnion } from 'firebase/firestore';
 import { getToken } from 'firebase/messaging';
 import { useAuth } from './AuthContext';
 import { Capacitor } from '@capacitor/core';
@@ -26,40 +26,58 @@ export const NotificationProvider = ({ children }) => {
   const processingToast = useRef(false);
   const unsubRef = useRef(null);
 
-  // ─── Real-time Firestore Tasks listener (for Badges) ─────────────────────────
+  // ─── Real-time Firestore Tasks + Deliverables listener (for Badges) ──────────
   useEffect(() => {
     if (!currentUser?.uid) return;
+    let regularMyDay = 0;
+    let stageMyDay = 0;
+    let evoboardCount = 0;
+    const syncBadges = () => {
+      setTaskBadges({ myday: regularMyDay + stageMyDay, evoboard: evoboardCount });
+    };
+
     const unsubTasks = onSnapshot(collection(db, 'tasks'), (snap) => {
-      let myDayCount = 0;
-      let evoboardCount = 0;
-      const today = new Date().toISOString().split('T')[0];
-      
+      regularMyDay = 0;
+      evoboardCount = 0;
       snap.forEach(d => {
         const t = d.data();
-        const isDone = t.status === 'Done' || t.status === 'pending_edit';
-        
+        const isDone = t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit';
         if (!isDone) {
-          // MyDay Logic: assigned to current user, created on or before today
-          if (t.assigneeId === currentUser.uid) {
-            let tDate = '';
-            if (t.createdAt) {
-               try {
-                 const dateObj = typeof t.createdAt === 'number' ? new Date(t.createdAt) : (t.createdAt.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
-                 if (!isNaN(dateObj.getTime())) tDate = dateObj.toISOString().split('T')[0];
-               } catch(e){}
-            }
-            if (tDate <= today) myDayCount++;
+          // Exclude delivery_stage mirror tasks so badge matches MyDay To Do (N) 1:1
+          if (t.assigneeId === currentUser.uid && t.type !== 'delivery_stage') {
+            regularMyDay++;
           }
-          
-          // EvoBoard Logic: Unassigned tasks
-          if (!t.assigneeId) {
+          if (!t.assigneeId && t.type !== 'delivery_stage') {
             evoboardCount++;
           }
         }
       });
-      setTaskBadges({ myday: myDayCount, evoboard: evoboardCount });
+      syncBadges();
     });
-    return () => unsubTasks();
+
+    const now = new Date();
+    const currentCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const unsubDeliverables = onSnapshot(
+      query(collection(db, 'deliverables'), where('cycle', '==', currentCycle)),
+      (snap) => {
+        stageMyDay = 0;
+        snap.forEach(d => {
+          const item = d.data();
+          if (item.status === 'published' || item.status === 'skipped') return;
+          const ownsPendingStage = (item.stages || []).some(
+            (s) => s.ownerId === currentUser.uid && s.status !== 'done' && s.status !== 'skipped'
+          );
+          if (ownsPendingStage) stageMyDay++;
+        });
+        syncBadges();
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubTasks();
+      unsubDeliverables();
+    };
   }, [currentUser?.uid]);
 
   // ─── Real-time Firestore listener ────────────────────────────────────────────
@@ -425,7 +443,7 @@ export const NotificationProvider = ({ children }) => {
       toasts, 
       badges: {
          ...badges,
-         myday: (badges.myday || 0) + (taskBadges.myday || 0),
+         myday: taskBadges.myday || 0,
          evoboard: (badges.evoboard || 0) + ((userData?.role === 'Admin' || userData?.role === 'Partner' || userData?.role === 'Administrator') ? taskBadges.evoboard : 0)
       }, 
       unreadCount,

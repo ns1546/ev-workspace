@@ -198,7 +198,7 @@ const App = () => {
   // Auto-clear notification badges when navigating to a non-task module
   React.useEffect(() => {
     if (!activeMenu || !markModuleAsRead) return;
-    const taskModules = ['myday', 'evoboard', 'instant', 'notifications'];
+    const taskModules = ['evoboard', 'instant', 'notifications'];
     if (!taskModules.includes(activeMenu) && badges[activeMenu] > 0) {
        markModuleAsRead(activeMenu);
     }
