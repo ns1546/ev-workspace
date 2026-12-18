@@ -1,0 +1,1205 @@
+import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { deleteDoc, doc, updateDoc } from 'firebase/firestore';
+import {
+  AlertCircle,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  FastForward,
+  Filter,
+  Link2,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react';
+import { db } from '../firebase';
+import { formatCycleLabel, getNextCycle, getPrevCycle, toDateStr } from './engine';
+import { normalizeWorkUrl, openWorkLink } from './templates';
+import {
+  deleteDeliverable,
+  performStageAction,
+  reassignDeliverableStage,
+  renameDeliverable,
+  rewindDeliverableToStage,
+} from './deliveryActions';
+import DelayReportSheet from './DelayReportSheet';
+import AutoGrowTextarea from '../components/AutoGrowTextarea';
+import MobileExpandableText from '../components/MobileExpandableText';
+
+function getDuePill(dueDate, isDone, todayStr) {
+  if (isDone) return { label: 'Done', color: '#059669', bg: '#ECFDF5' };
+  if (!dueDate) return { label: 'Flexible', color: '#64748B', bg: '#F1F5F9' };
+  const diff = Math.round(
+    (new Date(`${dueDate}T12:00:00`).getTime() - new Date(`${todayStr}T12:00:00`).getTime()) / 86400000
+  );
+  if (diff < 0) return { label: `${Math.abs(diff)}d late`, color: '#DC2626', bg: '#FEF2F2' };
+  if (diff === 0) return { label: 'Due today', color: '#EA580C', bg: '#FFF7ED' };
+  if (diff === 1) return { label: 'Tomorrow', color: '#D97706', bg: '#FFFBEB' };
+  return { label: `In ${diff}d`, color: '#475569', bg: '#F1F5F9' };
+}
+
+function getBadgeMeta(badgeType) {
+  if (badgeType === 'extra') {
+    return { label: '⚡ Extra', color: '#EA580C', bg: '#FFF7ED', border: '#FED7AA' };
+  }
+  if (badgeType === 'package') {
+    return { label: '📦 Package', color: '#0066CC', bg: '#EFF6FF', border: '#BFDBFE' };
+  }
+  return { label: 'Task', color: '#475569', bg: '#F1F5F9', border: '#E2E8F0' };
+}
+
+/**
+ * UnifiedWorkStream — TRUE 100% fused work stream combining 1-Step Tasks and Step-by-Step Service Deliverables
+ * into ONE list, ONE filter bar, ONE card design, and ONE detail/submit sheet.
+ */
+export default function UnifiedWorkStream({
+  tasks = [],
+  deliverables = [],
+  users = [],
+  clients = [],
+  currentUser,
+  userData,
+  isAdmin = false,
+  canSeeAllTasks = false,
+  cycle,
+  setCycle,
+  onSyncMonth,
+  syncing = false,
+  offConfig,
+  sendNotification,
+  logActivity,
+  confirm,
+  onToast,
+  showSearch = false,
+  showFilters = false,
+  onCloseFilters,
+}) {
+  const [statusTab, setStatusTab] = useState('todo'); // todo | late | unassigned | done
+  const [typeFilter, setTypeFilter] = useState('all'); // all | package | extra | task
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterClient, setFilterClient] = useState('');
+  const [filterUser, setFilterUser] = useState('');
+
+  // Unified Detail Sheet state
+  const [activeItem, setActiveItem] = useState(null); // { kind: 'task'|'deliverable', id }
+  const [workLinkInput, setWorkLinkInput] = useState('');
+  const [notesInput, setNotesInput] = useState('');
+  const [redoInput, setRedoInput] = useState('');
+  const [titleDraft, setTitleDraft] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [delayTarget, setDelayTarget] = useState(null);
+  const [touchStartY, setTouchStartY] = useState(null);
+
+  const todayStr = toDateStr(new Date());
+
+  const userMap = useMemo(() => {
+    const m = {};
+    users.forEach((u) => {
+      m[u.id] = u;
+    });
+    return m;
+  }, [users]);
+
+  const clientMap = useMemo(() => {
+    const m = {};
+    clients.forEach((c) => {
+      m[c.id] = c;
+    });
+    return m;
+  }, [clients]);
+
+  // Normalize BOTH tasks & deliverables into ONE unified work array
+  const allWorkItems = useMemo(() => {
+    const list = [];
+
+    // 1. Regular 1-Step Tasks (exclude delivery_stage mirrors — zero duplicates!)
+    tasks.forEach((t) => {
+      if (t.type === 'delivery_stage') return;
+      if (!canSeeAllTasks && t.assigneeId !== currentUser?.uid) return;
+      const isDone = t.status === 'Done' || t.status === 'Completed' || t.status === 'Late Submit';
+      const dueDate = t.dueDate || '';
+      const isLate = !isDone && Boolean((dueDate && todayStr > dueDate) || t.status === 'Missed');
+      const title =
+        t.customName ||
+        (t.type === 'service_task'
+          ? `${t.serviceName} #${t.sequence || 1}`
+          : t.type === 'workflow_task'
+          ? t.taskName
+          : t.taskName) ||
+        'Untitled Task';
+      const clientName = t.clientId ? clientMap[t.clientId]?.name || t.clientName || 'Client' : 'Internal';
+
+      list.push({
+        kind: 'task',
+        id: t.id,
+        title,
+        clientId: t.clientId || '',
+        clientName,
+        badgeType: 'task',
+        dueDate,
+        assigneeId: t.assigneeId || '',
+        priority: t.priority || 'Medium',
+        isDone,
+        isLate,
+        isUnassigned: !isDone && !t.assigneeId,
+        isPendingVerify: false,
+        workLink: t.workLink || t.assigneeLink || '',
+        notes: t.submissionNotes || t.assigneeNotes || '',
+        reopenReason: !isDone ? t.reopenReason || '' : '',
+        stages: null,
+        activeStage: null,
+        activeStageIdx: -1,
+        sortKey: dueDate || '9999-12-31',
+        createdAt: t.createdAt || 0,
+        raw: t,
+      });
+    });
+
+    // 2. Step-by-Step Service Deliverables (Package & Extra)
+    deliverables.forEach((d) => {
+      if (d.status === 'skipped') return;
+      const stages = Array.isArray(d.stages) ? d.stages : [];
+      const activeStageIdx = stages.findIndex((s) => s.key === d.currentStage);
+      const activeStage = activeStageIdx >= 0 ? stages[activeStageIdx] : null;
+
+      if (!canSeeAllTasks) {
+        const ownsAny = stages.some((s) => s.ownerId === currentUser?.uid);
+        if (!ownsAny) return;
+      }
+
+      const isDone = d.status === 'published';
+      const dueDate = (!isDone && activeStage?.dueDate) || d.publishDate || '';
+      const isLate = !isDone && Boolean(dueDate && todayStr > dueDate);
+      const assigneeId = !isDone ? activeStage?.ownerId || '' : '';
+      const latestLink =
+        d.publishedLink ||
+        activeStage?.workLink ||
+        [...stages].reverse().find((s) => s.workLink)?.workLink ||
+        '';
+      const lastReopen = Array.isArray(d.reopenLog) && d.reopenLog.length > 0
+        ? d.reopenLog[d.reopenLog.length - 1]?.reason || ''
+        : '';
+
+      list.push({
+        kind: 'deliverable',
+        id: d.id,
+        title: d.title || d.serviceName || 'Deliverable',
+        clientId: d.clientId || '',
+        clientName: d.clientName || clientMap[d.clientId]?.name || 'Internal',
+        badgeType: d.isAddOn ? 'extra' : 'package',
+        dueDate,
+        assigneeId,
+        priority: isLate ? 'High' : 'Medium',
+        isDone,
+        isLate,
+        isUnassigned: !isDone && !assigneeId,
+        isPendingVerify: !isDone && activeStage?.status === 'pending_verify',
+        workLink: latestLink,
+        notes: activeStage?.notes || '',
+        reopenReason: !isDone ? lastReopen : '',
+        stages,
+        activeStage,
+        activeStageIdx,
+        sortKey: dueDate || '9999-12-31',
+        createdAt: d.createdAt || 0,
+        raw: d,
+      });
+    });
+
+    return list;
+  }, [tasks, deliverables, canSeeAllTasks, currentUser?.uid, clientMap, todayStr]);
+
+  // Apply Search, Client, User, and Type filters before status counts
+  const baseFiltered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allWorkItems.filter((item) => {
+      if (typeFilter !== 'all' && item.badgeType !== typeFilter) return false;
+      if (filterClient && item.clientId !== filterClient) return false;
+      if (filterUser) {
+        if (item.kind === 'deliverable') {
+          const involvesUser =
+            item.assigneeId === filterUser ||
+            (item.stages || []).some((s) => s.ownerId === filterUser);
+          if (!involvesUser) return false;
+        } else if (item.assigneeId !== filterUser) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = `${item.title} ${item.clientName} ${item.activeStage?.label || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allWorkItems, typeFilter, filterClient, filterUser, searchQuery]);
+
+  const counts = useMemo(() => {
+    let todo = 0;
+    let late = 0;
+    let unassigned = 0;
+    let done = 0;
+    baseFiltered.forEach((item) => {
+      if (item.isDone) {
+        done++;
+      } else {
+        todo++;
+        if (item.isLate) late++;
+        if (item.isUnassigned) unassigned++;
+      }
+    });
+    return { todo, late, unassigned, done };
+  }, [baseFiltered]);
+
+  const visibleItems = useMemo(() => {
+    const filtered = baseFiltered.filter((item) => {
+      if (statusTab === 'todo') return !item.isDone;
+      if (statusTab === 'late') return item.isLate;
+      if (statusTab === 'unassigned') return item.isUnassigned;
+      if (statusTab === 'done') return item.isDone;
+      return true;
+    });
+
+    return filtered.sort((a, b) => {
+      if (statusTab === 'done') {
+        return (b.raw?.completedAt || b.raw?.publishedAt || b.createdAt || 0) -
+          (a.raw?.completedAt || a.raw?.publishedAt || a.createdAt || 0);
+      }
+      // Urgent / Verify / Late first, then soonest due date
+      if (a.isPendingVerify !== b.isPendingVerify) return a.isPendingVerify ? -1 : 1;
+      if (a.isLate !== b.isLate) return a.isLate ? -1 : 1;
+      if (a.sortKey !== b.sortKey) return a.sortKey.localeCompare(b.sortKey);
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }, [baseFiltered, statusTab]);
+
+  // Live synced reference for the currently open detail sheet
+  const liveActiveItem = useMemo(() => {
+    if (!activeItem) return null;
+    return allWorkItems.find((x) => x.kind === activeItem.kind && x.id === activeItem.id) || null;
+  }, [activeItem, allWorkItems]);
+
+  const openItemDetail = (item) => {
+    setActiveItem({ kind: item.kind, id: item.id });
+    setWorkLinkInput(item.workLink || '');
+    setNotesInput(item.notes || '');
+    setRedoInput('');
+    setTitleDraft(item.title || '');
+    setEditingTitle(false);
+  };
+
+  const handlePrimarySubmit = async () => {
+    if (!liveActiveItem || submitting) return;
+    setSubmitting(true);
+    try {
+      const cleanLink = normalizeWorkUrl(workLinkInput);
+      const now = Date.now();
+      if (liveActiveItem.kind === 'task') {
+        const t = liveActiveItem.raw;
+        const submittedLate = Boolean(t.dueDate && todayStr > t.dueDate);
+        await updateDoc(doc(db, 'tasks', t.id), {
+          status: 'Done',
+          submittedLate,
+          workLink: cleanLink,
+          assigneeLink: cleanLink,
+          submissionNotes: notesInput.trim(),
+          assigneeNotes: notesInput.trim(),
+          completedAt: now,
+          submittedAt: now,
+          reopenReason: '',
+        });
+        sendNotification?.({
+          title: 'Work Completed',
+          body: `${userData?.name || 'Teammate'} finished: ${liveActiveItem.title}`,
+          module: 'evoboard',
+          targetUid: 'admin',
+          type: 'success',
+        });
+        logActivity?.({ action: 'SUBMIT_TASK', module: 'evoboard', detail: `Completed: ${liveActiveItem.title}` });
+        onToast?.('Work submitted & marked Done!');
+        setActiveItem(null);
+      } else {
+        const d = liveActiveItem.raw;
+        const st = liveActiveItem.activeStage;
+        if (!st) return;
+        const action =
+          liveActiveItem.isPendingVerify
+            ? 'verify_approve'
+            : st.needsVerify && !canSeeAllTasks
+            ? 'submit_for_verify'
+            : 'done';
+        await performStageAction({
+          deliverable: d,
+          stageKey: st.key,
+          action,
+          workLink: cleanLink,
+          notes: notesInput.trim(),
+          byUid: currentUser?.uid,
+          byName: userData?.name || 'Team',
+          sendNotification,
+        });
+        setWorkLinkInput('');
+        setNotesInput('');
+        onToast?.(
+          action === 'verify_approve'
+            ? 'Approved & moved to next step!'
+            : action === 'submit_for_verify'
+            ? 'Submitted for Admin approval!'
+            : 'Step done — handed off to next step!'
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSkipStage = async () => {
+    if (!liveActiveItem || liveActiveItem.kind !== 'deliverable' || !liveActiveItem.activeStage || submitting) return;
+    setSubmitting(true);
+    try {
+      await performStageAction({
+        deliverable: liveActiveItem.raw,
+        stageKey: liveActiveItem.activeStage.key,
+        action: 'skip',
+        reason: notesInput.trim() || 'Skipped',
+        byUid: currentUser?.uid,
+        byName: userData?.name || 'Admin',
+        sendNotification,
+      });
+      onToast?.('Step skipped — moved forward');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReturnForRedo = async (targetStageKey = null) => {
+    if (!liveActiveItem || submitting) return;
+    const reason = redoInput.trim() || 'Please revise and re-submit';
+    setSubmitting(true);
+    try {
+      if (liveActiveItem.kind === 'task') {
+        await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+          status: 'Pending',
+          reopenReason: reason,
+          reopenedAt: Date.now(),
+          reopenedBy: userData?.name || 'Admin',
+        });
+        if (liveActiveItem.assigneeId) {
+          sendNotification?.({
+            title: 'Work Returned for Redo',
+            body: `"${liveActiveItem.title}": ${reason}`,
+            module: 'myday',
+            targetUid: liveActiveItem.assigneeId,
+            type: 'warning',
+          });
+        }
+        onToast?.('Sent back to teammate\'s My Day');
+        setActiveItem(null);
+      } else {
+        const useKey = targetStageKey || liveActiveItem.stages?.[0]?.key;
+        if (!useKey) return;
+        await rewindDeliverableToStage({
+          deliverable: liveActiveItem.raw,
+          targetStageKey: useKey,
+          reason,
+          byUid: currentUser?.uid,
+          byName: userData?.name || 'Admin',
+          sendNotification,
+        });
+        setRedoInput('');
+        onToast?.('Returned to selected step!');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveRename = async () => {
+    if (!liveActiveItem || !titleDraft.trim()) return;
+    const clean = titleDraft.trim();
+    if (liveActiveItem.kind === 'task') {
+      await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+        customName: clean,
+        taskName: clean,
+      });
+    } else {
+      await renameDeliverable(liveActiveItem.raw, clean);
+    }
+    setEditingTitle(false);
+    onToast?.('Title updated');
+  };
+
+  const handleDeleteItem = async () => {
+    if (!liveActiveItem) return;
+    if (!(await confirm(`Delete "${liveActiveItem.title}"?`))) return;
+    if (liveActiveItem.kind === 'task') {
+      await deleteDoc(doc(db, 'tasks', liveActiveItem.id));
+    } else {
+      await deleteDeliverable(liveActiveItem.raw);
+    }
+    setActiveItem(null);
+    onToast?.('Deleted');
+  };
+
+  const handleSendReminder = (item) => {
+    if (!item?.assigneeId) {
+      onToast?.('Assign a teammate first');
+      return;
+    }
+    sendNotification?.({
+      title: 'Work Reminder',
+      body: `Please update "${item.title}" (${item.clientName}).`,
+      module: 'myday',
+      targetUid: item.assigneeId,
+      type: 'reminder',
+    });
+    const first = (userMap[item.assigneeId]?.name || 'teammate').split(' ')[0];
+    onToast?.(`Reminder sent to ${first}`);
+  };
+
+  const activeFilterCount = [filterClient, filterUser, typeFilter !== 'all' ? typeFilter : ''].filter(Boolean).length;
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* Compact Search Bar (only when toggled) */}
+      {(showSearch || searchQuery) && (
+        <div style={{ padding: '2px 12px 6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#FFFFFF', borderRadius: '11px', padding: '0 10px', height: '38px', border: '1px solid rgba(15,23,42,0.08)' }}>
+            <Search size={15} color="#94A3B8" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search work, client, or step..."
+              style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: '13.5px', color: '#0F172A' }}
+            />
+            {searchQuery && (
+              <button type="button" onClick={() => setSearchQuery('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4 Crystal-Clear Status Tabs (To Do | Late | Unassigned | Done) */}
+      <div style={{ padding: '2px 12px 6px', display: 'flex', gap: '6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', flexShrink: 0 }}>
+        {[
+          { key: 'todo', label: 'To Do', count: counts.todo, activeBg: '#0066CC' },
+          { key: 'late', label: 'Late', count: counts.late, activeBg: '#DC2626' },
+          ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, activeBg: '#D97706' }] : []),
+          { key: 'done', label: 'Done', count: counts.done, activeBg: '#059669' },
+        ].map((t) => {
+          const active = statusTab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setStatusTab(t.key)}
+              style={{
+                flexShrink: 0,
+                height: '34px',
+                padding: '0 12px',
+                borderRadius: '999px',
+                border: active ? 'none' : '1px solid rgba(15,23,42,0.08)',
+                background: active ? t.activeBg : '#FFFFFF',
+                color: active ? '#FFFFFF' : '#334155',
+                fontSize: '12.5px',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+              }}
+            >
+              <span>{t.label}</span>
+              <span style={{ opacity: active ? 0.9 : 0.65, fontSize: '11.5px' }}>{t.count}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Compact Type Filter + Month Strip */}
+      <div style={{ padding: '0 12px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', scrollbarWidth: 'none' }}>
+          {[
+            { key: 'all', label: 'All' },
+            { key: 'package', label: '📦 Package' },
+            { key: 'extra', label: '⚡ Extra' },
+            { key: 'task', label: 'Quick' },
+          ].map((f) => {
+            const active = typeFilter === f.key;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setTypeFilter(f.key)}
+                style={{
+                  flexShrink: 0,
+                  padding: '4px 9px',
+                  borderRadius: '8px',
+                  border: active ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.07)',
+                  background: active ? '#EFF6FF' : '#FFFFFF',
+                  color: active ? '#0066CC' : '#64748B',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact Month Cycle + Sync (1-line, zero bulk) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={() => setCycle(getPrevCycle(cycle))}
+            aria-label="Prev month"
+            style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <ChevronLeft size={13} />
+          </button>
+          <span style={{ fontSize: '11px', fontWeight: 800, color: '#334155', minWidth: '58px', textAlign: 'center' }}>
+            {formatCycleLabel(cycle).replace(/(\w{3})\w*\s+20(\d{2})/, '$1 $2')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCycle(getNextCycle(cycle))}
+            aria-label="Next month"
+            style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <ChevronRight size={13} />
+          </button>
+          {canSeeAllTasks && onSyncMonth && (
+            <button
+              type="button"
+              onClick={onSyncMonth}
+              disabled={syncing}
+              title="Sync monthly client packages"
+              style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(0,102,204,0.2)', background: '#EFF6FF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            >
+              <RefreshCw size={12} className={syncing ? 'spin' : ''} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Active Filter Clear Chip */}
+      {(filterClient || filterUser) && (
+        <div style={{ padding: '0 14px 6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: '#475569' }}>
+          <span style={{ fontWeight: 700 }}>
+            Filtered{filterClient ? ` · ${clientMap[filterClient]?.name || 'Client'}` : ''}
+            {filterUser ? ` · ${(userMap[filterUser]?.name || 'Member').split(' ')[0]}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => { setFilterClient(''); setFilterUser(''); }}
+            style={{ border: 'none', background: '#EFF6FF', color: '#0066CC', borderRadius: '999px', padding: '3px 9px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* ONE Unified Scrollable Work List */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '2px 12px 104px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {visibleItems.length === 0 ? (
+          <div style={{ background: '#FFFFFF', borderRadius: '18px', padding: '36px 20px', textAlign: 'center', marginTop: '12px', border: '1px solid rgba(15,23,42,0.05)' }}>
+            <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: '8px' }} />
+            <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+              {statusTab === 'late'
+                ? 'Zero late work!'
+                : statusTab === 'unassigned'
+                ? 'Everyone is assigned!'
+                : statusTab === 'done'
+                ? 'No completed work yet'
+                : 'All caught up!'}
+            </div>
+            <div style={{ fontSize: '12.5px', color: '#64748B', marginTop: '4px' }}>
+              Tap <strong>+</strong> to give new work or switch tabs above.
+            </div>
+          </div>
+        ) : (
+          visibleItems.map((item) => {
+            const badge = getBadgeMeta(item.badgeType);
+            const due = getDuePill(item.dueDate, item.isDone, todayStr);
+            const assignee = item.assigneeId ? userMap[item.assigneeId] : null;
+            const totalSteps = item.stages?.length || 0;
+            const doneSteps = (item.stages || []).filter((s) => s.status === 'done' || s.status === 'skipped').length;
+
+            return (
+              <div
+                key={`${item.kind}_${item.id}`}
+                onClick={() => openItemDetail(item)}
+                style={{
+                  background: '#FFFFFF',
+                  borderRadius: '16px',
+                  padding: '13px 14px',
+                  boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
+                  border: item.isPendingVerify
+                    ? '1.5px solid #7C3AED'
+                    : item.reopenReason
+                    ? '1.5px solid #F59E0B'
+                    : item.badgeType === 'extra' && !item.isDone
+                    ? '1.5px solid #FDBA74'
+                    : '1px solid rgba(15,23,42,0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  cursor: 'pointer',
+                }}
+              >
+                {/* Row 1: Client + Type Badge + Due Pill */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.clientName}
+                    </span>
+                    <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, flexShrink: 0 }}>
+                      {badge.label}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '8px', background: due.bg, color: due.color, flexShrink: 0 }}>
+                    {due.label}
+                  </span>
+                </div>
+
+                {/* Row 2: Crisp Title */}
+                <div style={{ fontSize: '15px', fontWeight: 800, color: item.isDone ? '#64748B' : '#0F172A', textDecoration: item.isDone ? 'line-through' : 'none', lineHeight: 1.3 }}>
+                  {item.title}
+                </div>
+
+                {/* Row 3: Visual Step Progress Bar (ONLY for Step-by-Step work!) */}
+                {totalSteps > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      {item.stages.map((st) => {
+                        const isStDone = st.status === 'done' || st.status === 'skipped';
+                        const isStCur = !item.isDone && st.key === item.activeStage?.key;
+                        return (
+                          <div
+                            key={st.key}
+                            style={{
+                              flex: 1,
+                              height: '5px',
+                              borderRadius: '999px',
+                              background: isStDone ? '#10B981' : isStCur ? (item.isPendingVerify ? '#7C3AED' : '#0066CC') : '#E2E8F0',
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px' }}>
+                      <span style={{ fontWeight: 700, color: item.isDone ? '#059669' : item.isPendingVerify ? '#7C3AED' : '#334155' }}>
+                        {item.isDone
+                          ? `✓ All ${totalSteps} steps completed`
+                          : item.isPendingVerify
+                          ? `⏳ Waiting Approval · ${item.activeStage?.label}`
+                          : `Step ${Math.min(doneSteps + 1, totalSteps)}/${totalSteps} · ${item.activeStage?.label || ''}`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Returned-for-Redo Banner */}
+                {item.reopenReason && (
+                  <div style={{ padding: '5px 9px', borderRadius: '8px', background: '#FFFBEB', color: '#B45309', fontSize: '11.5px', fontWeight: 700 }}>
+                    ↺ Redo: {item.reopenReason}
+                  </div>
+                )}
+
+                {/* Row 4: Teammate Chip + 1 Primary Action */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '4px', borderTop: '1px solid #F1F5F9' }}>
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: assignee ? '#0F172A' : '#D97706',
+                    background: assignee ? '#F1F5F9' : '#FFFBEB',
+                    padding: '4px 9px',
+                    borderRadius: '999px',
+                  }}>
+                    <User size={12} />
+                    {assignee ? (assignee.name || assignee.email).split(' ')[0] : 'Unassigned'}
+                  </span>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {item.workLink && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openWorkLink(item.workLink); }}
+                        style={{ padding: '6px 9px', borderRadius: '9px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={12} /> Link
+                      </button>
+                    )}
+                    {!item.isDone ? (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '9px',
+                          border: 'none',
+                          background: item.isPendingVerify ? '#7C3AED' : '#0066CC',
+                          color: '#FFFFFF',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <CheckCircle2 size={13} />
+                        {item.isPendingVerify
+                          ? 'Review'
+                          : item.kind === 'deliverable'
+                          ? 'Submit Step'
+                          : 'Submit'}
+                      </button>
+                    ) : (
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                        Open <ChevronRight size={14} />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Filter Bottom Sheet */}
+      {showFilters &&
+        createPortal(
+          <div
+            onClick={onCloseFilters}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)', zIndex: 10095, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ width: '100%', maxWidth: '500px', background: '#F2F2F7', borderRadius: '24px 24px 0 0', overflow: 'hidden' }}
+            >
+              <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <button type="button" onClick={() => { setFilterClient(''); setFilterUser(''); setTypeFilter('all'); }} style={{ border: 'none', background: 'none', color: '#DC2626', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}>
+                  Reset
+                </button>
+                <span style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>Filter All Work</span>
+                <button type="button" onClick={onCloseFilters} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: '14.5px', fontWeight: 800, cursor: 'pointer' }}>
+                  Done
+                </button>
+              </div>
+              <div style={{ padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Client</label>
+                  <select value={filterClient} onChange={(e) => setFilterClient(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
+                    <option value="">All Clients</option>
+                    {clients.filter((c) => c.status !== 'Closed').map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                {canSeeAllTasks && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Team Member</label>
+                    <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
+                      <option value="">All Team Members</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* ONE UNIFIED WORK DETAIL & SUBMIT SHEET (Works for BOTH 1-Step & Step-by-Step!) */}
+      {liveActiveItem &&
+        createPortal(
+          <div
+            onClick={() => !submitting && setActiveItem(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10095, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onTouchStart={(e) => setTouchStartY(e.touches[0].clientY)}
+              onTouchEnd={(e) => {
+                if (touchStartY !== null && e.changedTouches[0].clientY - touchStartY > 90 && !submitting) {
+                  setActiveItem(null);
+                }
+                setTouchStartY(null);
+              }}
+              style={{
+                width: '100%',
+                maxWidth: '540px',
+                maxHeight: '90dvh',
+                background: '#F2F2F7',
+                borderRadius: '24px 24px 0 0',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                boxShadow: '0 -12px 42px rgba(15,23,42,0.28)',
+              }}
+            >
+              {/* Header */}
+              <div style={{ background: '#FFFFFF', padding: '8px 16px 12px', borderBottom: '0.5px solid #E2E8F0', flexShrink: 0 }}>
+                <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC' }}>{liveActiveItem.clientName}</span>
+                      {(() => {
+                        const b = getBadgeMeta(liveActiveItem.badgeType);
+                        return (
+                          <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: b.bg, color: b.color }}>
+                            {b.label}
+                          </span>
+                        );
+                      })()}
+                      {(() => {
+                        const d = getDuePill(liveActiveItem.dueDate, liveActiveItem.isDone, todayStr);
+                        return (
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: d.bg, color: d.color }}>
+                            {d.label}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    {editingTitle ? (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                        <input
+                          type="text"
+                          value={titleDraft}
+                          onChange={(e) => setTitleDraft(e.target.value)}
+                          style={{ flex: 1, padding: '6px 9px', borderRadius: '8px', border: '1.5px solid #0066CC', fontSize: '15px', fontWeight: 700 }}
+                        />
+                        <button type="button" onClick={handleSaveRename} style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}>
+                          Save
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        onClick={() => canSeeAllTasks && setEditingTitle(true)}
+                        style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25, cursor: canSeeAllTasks ? 'pointer' : 'default' }}
+                      >
+                        {liveActiveItem.title}
+                      </div>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => setActiveItem(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Body */}
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* Existing Submitted Drive Link (1-tap open) */}
+                {liveActiveItem.workLink && (
+                  <button
+                    type="button"
+                    onClick={() => openWorkLink(liveActiveItem.workLink)}
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '13px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '13.5px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}><Link2 size={15} /> Open Submitted Drive / Work Link</span>
+                    <ExternalLink size={15} />
+                  </button>
+                )}
+
+                {/* Task Instructions (for 1-step tasks) */}
+                {liveActiveItem.kind === 'task' && liveActiveItem.raw?.description && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px 14px', border: '1px solid rgba(15,23,42,0.06)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>Instructions</div>
+                    <MobileExpandableText text={liveActiveItem.raw.description} title="Instructions" maxLines={3} threshold={120} fontSize={14} color="#0F172A" />
+                  </div>
+                )}
+
+                {/* STEP-BY-STEP VISUAL TIMELINE (clean, 1-tap reassign or rewind!) */}
+                {liveActiveItem.kind === 'deliverable' && (liveActiveItem.stages || []).length > 0 && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
+                      Step-by-Step Progress
+                    </div>
+                    {liveActiveItem.stages.map((st, idx) => {
+                      const isStDone = st.status === 'done' || st.status === 'skipped';
+                      const isCur = !liveActiveItem.isDone && st.key === liveActiveItem.activeStage?.key;
+                      return (
+                        <div
+                          key={st.key}
+                          style={{
+                            padding: '9px 10px',
+                            borderRadius: '11px',
+                            background: isCur ? '#EFF6FF' : isStDone ? '#F0FDF4' : '#F8FAFC',
+                            border: isCur ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                              <span style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: '50%',
+                                background: isStDone ? '#10B981' : isCur ? '#0066CC' : '#E2E8F0',
+                                color: isStDone || isCur ? '#FFFFFF' : '#475569',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}>
+                                {isStDone ? <Check size={12} /> : idx + 1}
+                              </span>
+                              <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{st.label}</span>
+                            </div>
+                            <span style={{ fontSize: '11px', fontWeight: 700, color: isCur ? '#0066CC' : '#64748B', flexShrink: 0 }}>
+                              {st.status === 'skipped' ? 'Skipped' : isStDone ? 'Done' : st.dueDate || ''}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '29px', flexWrap: 'wrap' }}>
+                            {canSeeAllTasks ? (
+                              <select
+                                value={st.ownerId || ''}
+                                onChange={async (e) => {
+                                  await reassignDeliverableStage(liveActiveItem.raw, st.key, e.target.value, sendNotification);
+                                  onToast?.('Teammate updated');
+                                }}
+                                style={{ flex: 1, minWidth: '130px', padding: '5px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.ownerId ? '#0066CC' : '#64748B' }}
+                              >
+                                <option value="">Assign teammate...</option>
+                                {users.map((u) => (
+                                  <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
+                                {st.ownerId ? (userMap[st.ownerId]?.name || 'Assigned') : 'Unassigned'}
+                              </span>
+                            )}
+
+                            {st.workLink && (
+                              <button
+                                type="button"
+                                onClick={() => openWorkLink(st.workLink)}
+                                style={{ padding: '4px 8px', borderRadius: '7px', border: '1px solid #BFDBFE', background: '#FFFFFF', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                              >
+                                <ExternalLink size={11} /> Link
+                              </button>
+                            )}
+
+                            {canSeeAllTasks && isStDone && (
+                              <button
+                                type="button"
+                                onClick={() => handleReturnForRedo(st.key)}
+                                style={{ padding: '4px 8px', borderRadius: '7px', border: 'none', background: '#FFFBEB', color: '#B45309', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                              >
+                                <RotateCcw size={11} /> Redo Here
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 1-Step Task Teammate Picker (Admin) */}
+                {liveActiveItem.kind === 'task' && canSeeAllTasks && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>Assigned Teammate</div>
+                    <select
+                      value={liveActiveItem.assigneeId || ''}
+                      onChange={async (e) => {
+                        const val = e.target.value;
+                        await updateDoc(doc(db, 'tasks', liveActiveItem.id), {
+                          assigneeId: val || null,
+                          status: liveActiveItem.isDone ? liveActiveItem.raw.status : (val ? 'Pending' : 'To Do'),
+                        });
+                        onToast?.('Assignee updated');
+                      }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 700 }}
+                    >
+                      <option value="">Unassigned</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* UNIFIED SUBMIT WORK BOX (Same for 1-Step & Step-by-Step!) */}
+                {!liveActiveItem.isDone && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '15px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                        {liveActiveItem.kind === 'deliverable'
+                          ? `Complete Step: "${liveActiveItem.activeStage?.label || ''}"`
+                          : 'Submit Completed Work'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openWorkLink('https://drive.google.com')}
+                        style={{ padding: '4px 9px', borderRadius: '8px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={11} /> Open Drive
+                      </button>
+                    </div>
+                    <input
+                      type="url"
+                      value={workLinkInput}
+                      onChange={(e) => setWorkLinkInput(e.target.value)}
+                      placeholder="Paste Google Drive or deliverable link..."
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px' }}
+                    />
+                    <AutoGrowTextarea
+                      minHeight={52}
+                      maxHeight={130}
+                      value={notesInput}
+                      onChange={(e) => setNotesInput(e.target.value)}
+                      placeholder="Short note (optional)..."
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: '13.5px' }}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handlePrimarySubmit}
+                      style={{
+                        width: '100%',
+                        padding: '13px',
+                        borderRadius: '12px',
+                        border: 'none',
+                        background: liveActiveItem.isPendingVerify ? '#7C3AED' : '#059669',
+                        color: '#FFFFFF',
+                        fontSize: '14.5px',
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {liveActiveItem.isPendingVerify ? <ShieldCheck size={17} /> : <CheckCircle2 size={17} />}
+                      {submitting
+                        ? 'Saving...'
+                        : liveActiveItem.isPendingVerify
+                        ? 'Approve & Move to Next Step'
+                        : liveActiveItem.kind === 'deliverable'
+                        ? `Done "${liveActiveItem.activeStage?.label || 'Step'}" → Next`
+                        : 'Submit Work & Mark Done'}
+                    </button>
+
+                    {/* Quick Step Helpers: Delay & Skip (for Step-by-Step) */}
+                    {liveActiveItem.kind === 'deliverable' && liveActiveItem.activeStage && (
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setDelayTarget({ deliverable: liveActiveItem.raw, stageKey: liveActiveItem.activeStage.key })}
+                          style={{ flex: 1, padding: '9px', borderRadius: '10px', border: 'none', background: '#FFF7ED', color: '#EA580C', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                        >
+                          <AlertCircle size={13} /> Report Delay
+                        </button>
+                        {canSeeAllTasks && (
+                          <button
+                            type="button"
+                            onClick={handleSkipStage}
+                            disabled={submitting}
+                            style={{ flex: 1, padding: '9px', borderRadius: '10px', border: 'none', background: '#F1F5F9', color: '#475569', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                          >
+                            <FastForward size={13} /> Skip Step
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Admin Actions: Return for Redo, Remind, Delete */}
+                {canSeeAllTasks && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
+                      Return for Redo / Admin Actions
+                    </div>
+                    <input
+                      type="text"
+                      value={redoInput}
+                      onChange={(e) => setRedoInput(e.target.value)}
+                      placeholder="Reason for redo / client change (optional)..."
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px', borderRadius: '9px', border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: '13px' }}
+                    />
+                    <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleReturnForRedo(null)}
+                        disabled={submitting}
+                        style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: 'none', background: '#FFFBEB', color: '#B45309', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer' }}
+                      >
+                        <RotateCcw size={13} /> Return for Redo
+                      </button>
+                      {!liveActiveItem.isDone && liveActiveItem.assigneeId && (
+                        <button
+                          type="button"
+                          onClick={() => handleSendReminder(liveActiveItem)}
+                          style={{ padding: '9px 11px', borderRadius: '10px', border: 'none', background: '#F3E5F5', color: '#7B1FA2', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                        >
+                          <Bell size={13} /> Remind
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={handleDeleteItem}
+                          style={{ padding: '9px 11px', borderRadius: '10px', border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Delay Auto-Reschedule Sheet */}
+      {delayTarget && (
+        <DelayReportSheet
+          deliverable={delayTarget.deliverable}
+          stageKey={delayTarget.stageKey}
+          offConfig={offConfig}
+          onClose={() => setDelayTarget(null)}
+          onSaved={() => {
+            setDelayTarget(null);
+            onToast?.('Delay logged & dates updated');
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,12 +1,14 @@
-import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, addDoc, query, where } from 'firebase/firestore';
 import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw } from 'lucide-react';
 import DeliveryHub from './DeliveryHub';
-import AutoGrowTextarea from './AutoGrowTextarea';
+import UnifiedWorkStream from '../delivery/UnifiedWorkStream';
+import { formatCycle } from '../delivery/engine';
+import { DEFAULT_OFF_CONFIG, normalizeWorkUrl } from '../delivery/templates';
+import { generateMonthlyCycle, loadDeliveryConfig } from '../delivery/deliveryActions';
 import { canEditPage } from '../utils/permissions';
-import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
@@ -41,12 +43,11 @@ const EvoBoard = () => {
   const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
 
   const EVO_SECTIONS = useMemo(() => [
-    { key: 'Tasks', label: 'Tasks', icon: ListTodo, color: '#0066CC' },
-    { key: 'Clients Pace', label: 'Client Progress', icon: Layers, color: '#7C3AED' },
+    { key: 'Tasks', label: 'Work', icon: ListTodo, color: '#0066CC' },
+    { key: 'Clients Pace', label: 'Clients', icon: Layers, color: '#7C3AED' },
     { key: 'Roadmaps', label: 'Roadmaps', icon: Flag, color: '#0EA5E9' },
     { key: 'Idea Vault', label: 'Ideas', icon: Lightbulb, color: '#F59E0B' },
-    ...(canSeeAllTasks ? [{ key: 'Team Status', label: 'Team', icon: UsersIcon, color: '#10B981' }] : []),
-  ], [canSeeAllTasks]);
+  ], []);
 
   const renderSectionSwitcher = (rightControls = null) => {
     return (
@@ -136,7 +137,7 @@ const EvoBoard = () => {
   
   const [loading, setLoading] = useState(false);
 
-  // Mobile-specific state (must be at top level — React Rules of Hooks)
+  // Mobile-specific state (must be at top level â€” React Rules of Hooks)
   const [mobileDetail, setMobileDetail] = useState(null);
   const [mobileNotes, setMobileNotes] = useState('');
   const [mobileLink, setMobileLink] = useState('');
@@ -146,36 +147,43 @@ const EvoBoard = () => {
   const [teamSearch, setTeamSearch] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [auditTask, setAuditTask] = useState(null);
-  const [monthlyActiveCount, setMonthlyActiveCount] = useState(0);
-  const [redoReason, setRedoReason] = useState('');
+  const [deliveryCycle, setDeliveryCycle] = useState(() => formatCycle(new Date()));
+  const [deliverables, setDeliverables] = useState([]);
+  const [offConfig, setOffConfig] = useState(DEFAULT_OFF_CONFIG);
+  const [syncingMonth, setSyncingMonth] = useState(false);
 
   const isDoneTask = (t) => t?.status === 'Done' || t?.status === 'Completed' || t?.status === 'Late Submit';
-  const getTaskLink = (t) => t?.workLink || t?.assigneeLink || '';
-  const getTaskSubmittedNotes = (t) => t?.submissionNotes || t?.assigneeNotes || '';
+
+  useEffect(() => {
+    loadDeliveryConfig().then(setOffConfig).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!currentUser?.uid) return;
-    const now = new Date();
-    const curCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const unsubDeliv = onSnapshot(
-      query(collection(db, 'deliverables'), where('cycle', '==', curCycle)),
+      query(collection(db, 'deliverables'), where('cycle', '==', deliveryCycle)),
       (snap) => {
-        let count = 0;
-        snap.forEach((d) => {
-          const item = d.data();
-          if (item.status === 'published' || item.status === 'skipped') return;
-          if (!canSeeAllTasks) {
-            const owns = (item.stages || []).some((s) => s.ownerId === currentUser.uid && s.status !== 'done' && s.status !== 'skipped');
-            if (!owns) return;
-          }
-          count++;
-        });
-        setMonthlyActiveCount(count);
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        setDeliverables(list);
       },
       () => {}
     );
     return () => unsubDeliv();
-  }, [currentUser?.uid, canSeeAllTasks]);
+  }, [currentUser?.uid, deliveryCycle]);
+
+  const handleSyncMonthDeliverables = async () => {
+    if (syncingMonth) return;
+    setSyncingMonth(true);
+    try {
+      const added = await generateMonthlyCycle(deliveryCycle, { offConfig });
+      showMobileToast(added > 0 ? `Synced ${added} monthly items` : 'All monthly packages up to date');
+    } catch {
+      showMobileToast('Sync failed');
+    } finally {
+      setSyncingMonth(false);
+    }
+  };
 
   const formatAuditTime = (val) => {
     if (!val) return 'Not recorded';
@@ -185,12 +193,12 @@ const EvoBoard = () => {
   };
 
   const getAssignmentAudit = (task) => {
-    if (!task) return { assignedTo: 'Unassigned', assignedBy: 'Workspace Admin', assignedWhen: 'Not recorded', updatedWhen: '—' };
+    if (!task) return { assignedTo: 'Unassigned', assignedBy: 'Workspace Admin', assignedWhen: 'Not recorded', updatedWhen: 'â€”' };
     const assignee = getAssignee(task);
     const assignerUser = users.find(u => u.id === (task.assignedBy || task.createdBy));
     const assignedBy = task.assignedByName || task.createdByName || assignerUser?.name || 'Workspace Admin';
     const assignedWhen = formatAuditTime(task.assignedAt || task.createdAt);
-    const updatedWhen = task.submittedAt || task.updatedAt ? formatAuditTime(task.submittedAt || task.updatedAt) : '—';
+    const updatedWhen = task.submittedAt || task.updatedAt ? formatAuditTime(task.submittedAt || task.updatedAt) : 'â€”';
     return {
       assignedTo: assignee?.name || 'Unassigned',
       assignedBy,
@@ -341,7 +349,6 @@ const EvoBoard = () => {
       setMobileDetail(task);
       setMobileNotes(task.submissionNotes || task.assigneeNotes || '');
       setMobileLink(task.workLink || task.assigneeLink || '');
-      setRedoReason('');
     } else {
       setActiveTask(task);
       setIsTaskModalOpen(true);
@@ -811,7 +818,7 @@ const EvoBoard = () => {
     showMobileToast(`Reminder sent to ${assignee?.name?.split(' ')[0] || 'assignee'}`);
   };
 
-  // ── MOBILE RENDER (Tasks Only) ──────────────────────────────
+  // â”€â”€ MOBILE RENDER (Tasks Only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (['Clients Pace', 'Pipeline', 'Roadmaps', 'Idea Vault'].includes(activeEngineTab)) {
     const tabMap = {
       'Clients Pace': 'clients',
@@ -828,149 +835,21 @@ const EvoBoard = () => {
   }
 
   if (isMobile && activeEngineTab === 'Tasks') {
-    const openDetail = (task) => {
-      setMobileDetail(task);
-      setMobileNotes(task.submissionNotes || task.assigneeNotes || '');
-      setMobileLink(task.workLink || task.assigneeLink || '');
-      setRedoReason('');
-      window.history.pushState({ modal: 'mobileDetail' }, '', window.location.hash || window.location.pathname);
-    };
-
-    const handleMobileSubmit = async () => {
-      if (!mobileDetail) return;
-      const today = new Date().toISOString().split('T')[0];
-      const submittedLate = Boolean(mobileDetail.dueDate && today > mobileDetail.dueDate);
-      const cleanLink = normalizeWorkUrl(mobileLink);
-      const now = Date.now();
-      await updateDoc(doc(db, 'tasks', mobileDetail.id), {
-        status: 'Done',
-        submittedLate,
-        workLink: cleanLink,
-        assigneeLink: cleanLink,
-        submissionNotes: mobileNotes,
-        assigneeNotes: mobileNotes,
-        completedAt: now,
-        submittedAt: now,
-        reopenReason: '',
-      });
-      
-      sendNotification({
-        title: 'Work Submitted',
-        body: `${userData?.name || 'A teammate'} completed: ${getTaskDisplayTitle(mobileDetail)}`,
-        module: 'evoboard',
-        targetUid: 'admin', 
-        type: submittedLate ? 'warning' : 'success'
-      });
-      
-      logActivity({ action: 'SUBMIT_TASK', module: 'evoboard', detail: `Submitted: ${getTaskDisplayTitle(mobileDetail)}` });
-      showMobileToast('Work submitted & marked Done!');
-      setMobileDetail(null);
-    };
-
-    const handleReturnForRedo = async () => {
-      if (!mobileDetail) return;
-      const reason = redoReason.trim() || 'Please check instructions and update work';
-      await updateDoc(doc(db, 'tasks', mobileDetail.id), {
-        status: 'Pending',
-        reopenReason: reason,
-        reopenedAt: Date.now(),
-        reopenedBy: userData?.name || 'Admin',
-      });
-      if (mobileDetail.assigneeId) {
-        sendNotification({
-          title: 'Work Returned for Redo',
-          body: `"${getTaskDisplayTitle(mobileDetail)}" needs redo: ${reason}`,
-          module: 'myday',
-          targetUid: mobileDetail.assigneeId,
-          type: 'warning',
-        });
-      }
-      logActivity({ action: 'REOPEN_TASK', module: 'evoboard', detail: `Returned "${getTaskDisplayTitle(mobileDetail)}" for redo: ${reason}` });
-      showMobileToast('Sent back to teammate\'s My Day!');
-      setRedoReason('');
-      setMobileDetail(null);
-    };
-
-    const handleDeleteSingleTask = async () => {
-      if (!mobileDetail) return;
-      if (!(await confirm(`Delete "${getTaskDisplayTitle(mobileDetail)}"?`))) return;
-      await deleteDoc(doc(db, 'tasks', mobileDetail.id));
-      logActivity({ action: 'DELETE_TASK', module: 'evoboard', detail: `Deleted task: ${getTaskDisplayTitle(mobileDetail)}` });
-      showMobileToast('Task deleted');
-      setMobileDetail(null);
-    };
-
-    const tabs = [
-      { key:'Assigned',   label:'Active',       count: tabCounts.Assigned },
-      { key:'Monthly',    label:'Step-by-Step', count: monthlyActiveCount },
-      ...(canSeeAllTasks ? [{ key:'Unassigned', label:'Unassigned', count: tabCounts.Unassigned }] : []),
-      { key:'Missed',     label:'Late',         count: tabCounts.Missed },
-      { key:'Done',       label:'Done',         count: tabCounts.Done },
-      { key:'Total',      label:'All',          count: tabCounts.Total },
-    ];
-
-    const pillClass = (s) => (s==='Done'||s==='Completed'||s==='Late Submit')?'mob-pill--green':s==='Missed'?'mob-pill--red':s==='In Progress'?'mob-pill--blue':'mob-pill--orange';
-    const prioClass = (p) => p==='High'?'mob-pill--red':p==='Medium'?'mob-pill--orange':'mob-pill--green';
-
-    const activeFilterCount = [filterClient, filterUser, filterPriority].filter(Boolean).length;
-    const handleQuickComplete = async (e, task) => {
-      e.stopPropagation();
-      const currentlyDone = isDoneTask(task);
-      const nextStatus = currentlyDone ? 'Pending' : 'Done';
-      const now = Date.now();
-      await updateDoc(doc(db, 'tasks', task.id), {
-        status: nextStatus,
-        ...(nextStatus === 'Done' ? { submittedAt: now, completedAt: now, reopenReason: '' } : {})
-      });
-      if (window.navigator?.vibrate) window.navigator.vibrate(25);
-      showMobileToast(nextStatus === 'Done' ? 'Marked Done' : 'Reopened task');
-    };
-
-    const totalTracked = tabCounts.Assigned + tabCounts.Done + tabCounts.Missed;
-    const doneRatio = totalTracked > 0 ? Math.round((tabCounts.Done / totalTracked) * 100) : 0;
-    const doneW = totalTracked > 0 ? (tabCounts.Done / totalTracked) * 100 : 0;
-    const activeW = totalTracked > 0 ? (tabCounts.Assigned / totalTracked) * 100 : 0;
-    const missedW = totalTracked > 0 ? (tabCounts.Missed / totalTracked) * 100 : 0;
-
     return (
-      <div className="mob-page" style={{ paddingBottom: 0, display:'flex', flexDirection:'column', flex: 1, minHeight: 0 }}>
-
-        {/* ── Single Compact 42px Toolbar (Tasks start immediately!) ── */}
+      <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
         {renderSectionSwitcher(
           <>
             <button
               type="button"
-              onClick={() => setShowBoardHealth((v) => !v)}
-              title="Board Health & Nova Triage"
-              style={{
-                height: 36,
-                padding: '0 9px',
-                borderRadius: 11,
-                border: showBoardHealth ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-                background: showBoardHealth ? '#EFF6FF' : '#FFFFFF',
-                color: tabCounts.Missed > 0 ? '#DC2626' : '#059669',
-                fontSize: 12,
-                fontWeight: 800,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                cursor: 'pointer',
-              }}
-            >
-              <Sparkles size={12} color="#7C3AED" />
-              {doneRatio}%
-            </button>
-            <button
-              type="button"
               onClick={() => setShowMobileSearch((v) => !v)}
-              aria-label="Toggle search"
+              aria-label="Search work"
               style={{
-                width: 36,
-                height: 36,
-                borderRadius: 11,
-                border: showMobileSearch || searchQuery ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-                background: showMobileSearch || searchQuery ? '#EFF6FF' : '#FFFFFF',
-                color: showMobileSearch || searchQuery ? '#0066CC' : '#334155',
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                border: showMobileSearch ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                background: showMobileSearch ? '#EFF6FF' : '#FFFFFF',
+                color: showMobileSearch ? '#0066CC' : '#334155',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -982,15 +861,14 @@ const EvoBoard = () => {
             <button
               type="button"
               onClick={() => setIsMobileFilterOpen(true)}
-              aria-label="Filter tasks"
+              aria-label="Filter work"
               style={{
-                position: 'relative',
-                width: 36,
-                height: 36,
-                borderRadius: 11,
-                background: activeFilterCount > 0 ? '#0066CC' : '#FFFFFF',
-                color: activeFilterCount > 0 ? '#FFFFFF' : '#334155',
+                width: 34,
+                height: 34,
+                borderRadius: 10,
                 border: '1px solid rgba(15,23,42,0.08)',
+                background: '#FFFFFF',
+                color: '#334155',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -998,893 +876,34 @@ const EvoBoard = () => {
               }}
             >
               <Filter size={15} />
-              {activeFilterCount > 0 && (
-                <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 15, height: 15, borderRadius: 8, background: '#FF6820', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>
-                  {activeFilterCount}
-                </span>
-              )}
             </button>
           </>
         )}
 
-        {/* ── Collapsible Board Health + Nova Triage (Zero wasted space by default!) ── */}
-        {showBoardHealth && (
-          <div className="eb-telemetry" style={{ marginTop: 2, marginBottom: 6 }}>
-            <div className="eb-telemetry__top">
-              <div>
-                <span className="eb-telemetry__title">Board Health</span>
-                <span className="eb-telemetry__pct">{doneRatio}% Clear</span>
-              </div>
-              <button
-                type="button"
-                className="eb-nova-triage-btn"
-                onClick={() => window.dispatchEvent(new CustomEvent('open-nova', {
-                  detail: { prompt: `Review my ${tabCounts.Assigned} active and ${tabCounts.Missed} missed EvoBoard tasks and prioritize what I should tackle first today.` }
-                }))}
-              >
-                <Sparkles size={12} />
-                <span>Nova Triage</span>
-              </button>
-            </div>
-            <div className="eb-telemetry__bar">
-              <div style={{ width: `${doneW}%`, background: '#10B981' }} />
-              <div style={{ width: `${activeW}%`, background: '#0066CC' }} />
-              <div style={{ width: `${missedW}%`, background: '#EF4444' }} />
-            </div>
-            <div className="eb-telemetry__grid">
-              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Assigned'); setCurrentPage(1); }}>
-                <span className="eb-telemetry__val" style={{ color: '#0066CC' }}>{tabCounts.Assigned}</span>
-                <span className="eb-telemetry__lbl">Active</span>
-              </button>
-              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Missed'); setCurrentPage(1); }}>
-                <span className="eb-telemetry__val" style={{ color: tabCounts.Missed > 0 ? '#DC2626' : '#64748B' }}>{tabCounts.Missed}</span>
-                <span className="eb-telemetry__lbl">Missed</span>
-              </button>
-              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Done'); setCurrentPage(1); }}>
-                <span className="eb-telemetry__val" style={{ color: '#059669' }}>{tabCounts.Done}</span>
-                <span className="eb-telemetry__lbl">Done</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ── Collapsible Search & Select Row (Only visible when searching) ── */}
-        {(showMobileSearch || searchQuery || selectedTaskIds.length > 0) && (
-          <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 6 }}>
-            <div className="evo-mob-search-box">
-              <Search size={15} color="#94A3B8" />
-              <input type="text" placeholder="Search tasks, clients…"
-                value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
-              {searchQuery && (
-                <button type="button" onClick={() => setSearchQuery('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer', flexShrink: 0 }}>
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedTaskIds.length > 0) setSelectedTaskIds([]);
-                  else if (paginatedTasks.length > 0) setSelectedTaskIds([paginatedTasks[0].id]);
-                }}
-                style={{
-                  padding: '0 10px', minHeight: 38, borderRadius: 11, border: '1px solid rgba(15,23,42,0.07)',
-                  background: selectedTaskIds.length > 0 ? '#0066CC' : '#FFFFFF',
-                  color: selectedTaskIds.length > 0 ? '#FFFFFF' : '#0F172A',
-                  fontSize: 12, fontWeight: 700, cursor: 'pointer', flexShrink: 0
-                }}
-              >
-                {selectedTaskIds.length > 0 ? `Done (${selectedTaskIds.length})` : 'Select'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* ── EvoBoard Unread Notifications Strip ──────────────── */}
-        {evoUnreadAlerts.length > 0 && (
-          <div style={{ margin: '0 12px 6px', padding: '8px 11px', borderRadius: 12, background: '#FFF7ED', border: '1px solid rgba(255,104,32,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                🔔 {evoUnreadAlerts[0].title}: {evoUnreadAlerts[0].body}
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-              {(evoUnreadAlerts[0].actionUrl || evoUnreadAlerts[0].reminderFor) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const al = evoUnreadAlerts[0];
-                    if (markAsRead) markAsRead(al.id);
-                    openTaskById(al.actionUrl || al.reminderFor, tasks);
-                  }}
-                  style={{ border: 'none', borderRadius: 8, padding: '5px 8px', background: '#0066CC', color: '#FFFFFF', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
-                >
-                  View
-                </button>
-              )}
-              {markModuleAsRead && (
-                <button
-                  type="button"
-                  onClick={() => markModuleAsRead('evoboard')}
-                  style={{ border: 'none', borderRadius: 8, padding: '5px 8px', background: 'rgba(15,23,42,0.08)', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── Horizontal Scrollable Status Rail (Fused Monthly + Individual Tasks!) ── */}
-        <div className="evo-filter-rail" style={{ paddingTop: 2, paddingBottom: 6 }}>
-          {tabs.map(t => (
-            <button key={t.key}
-              type="button"
-              className={`evo-filter-pill ${activeStatusTab === t.key ? 'active' : ''}`}
-              onClick={() => { setActiveStatusTab(t.key); setCurrentPage(1); }}>
-              <span>{t.label}</span>
-              {t.count > 0 && <span style={{ opacity: 0.85, fontSize: 11.5 }}>{t.count}</span>}
-            </button>
-          ))}
-        </div>
-
-        {/* Fused Monthly Stage Deliverables vs Regular Task List */}
-        {activeStatusTab === 'Monthly' ? (
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 88 }}>
-            <DeliveryHub embedded initialTab="today" />
-          </div>
-        ) : (
-        <>
-        {activeFilterCount > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 6px', fontSize: 12, color: '#475569' }}>
-            <span style={{ fontWeight: 600 }}>{activeFilterCount} active filter{activeFilterCount > 1 ? 's' : ''}</span>
-            <button type="button" onClick={() => { setFilterClient(''); setFilterUser(''); setFilterPriority(''); }} style={{ border: 'none', background: 'rgba(0,102,204,0.1)', color: '#0066CC', borderRadius: 999, padding: '3px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-              Clear filters
-            </button>
-          </div>
-        )}
-
-        {/* ── Task List ─────────────────────────────── */}
-        <div style={{ flex: 1, overflowY: 'auto' }}>
-          {paginatedTasks.length === 0 ? (
-            <div className="mob-empty" style={{ paddingTop: 36 }}>
-              <div className="mob-empty__icon"><CheckSquare size={34} color="#8E8E93" /></div>
-              <p className="mob-empty__title">No tasks in {activeStatusTab === 'Assigned' ? 'Active' : activeStatusTab}</p>
-              <p className="mob-empty__sub">Switch status tabs above or tap below to view all tasks.</p>
-              {activeStatusTab !== 'Total' && (
-                <button type="button" onClick={() => setActiveStatusTab('Total')} style={{ marginTop: 10, padding: '9px 18px', borderRadius: 999, border: 'none', background: '#0066CC', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-                  Show All Tasks ({tabCounts.Total})
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="eb-task-list">
-                {paginatedTasks.map((task) => {
-                  const assignee = getAssignee(task);
-                  const title    = getTaskDisplayTitle(task);
-                  const isDone   = isDoneTask(task);
-                  const submittedLink = getTaskLink(task);
-                  const todayStr = new Date().toISOString().split('T')[0];
-                  const isMissed = !isDone && Boolean((task.dueDate && todayStr > task.dueDate) || task.status === 'Missed');
-                  const urgency  = getDueUrgency(task.dueDate, isDone);
-                  const checklistTotal = Array.isArray(task.checklist) ? task.checklist.length : 0;
-                  const checklistDone = checklistTotal > 0 ? task.checklist.filter(c => c.isDone).length : 0;
-                  const accentColor = isDone ? '#10B981' : (isMissed || task.priority === 'High') ? '#EF4444' : task.priority === 'Medium' ? '#F59E0B' : '#0066CC';
-                  return (
-                    <div key={task.id} id={`task-row-${task.id}`} className={`eb-task-card ${blinkingTaskId === task.id ? 'blink-highlight' : ''} ${selectedTaskIds.includes(task.id) ? 'selected' : ''}`}
-                      onTouchStart={(e) => {
-                        const touch = e.touches[0];
-                        window.longPressStartX = touch.clientX;
-                        window.longPressStartY = touch.clientY;
-                        window.longPressTimer = setTimeout(() => {
-                          if (isAdmin) {
-                            if (!selectedTaskIds.includes(task.id)) {
-                              setSelectedTaskIds(prev => [...prev, task.id]);
-                            }
-                            if (window.navigator.vibrate) window.navigator.vibrate(50);
-                          }
-                        }, 500);
-                      }}
-                      onTouchMove={(e) => {
-                        const touch = e.touches[0];
-                        const dx = Math.abs(touch.clientX - window.longPressStartX);
-                        const dy = Math.abs(touch.clientY - window.longPressStartY);
-                        if (dx > 10 || dy > 10) {
-                          clearTimeout(window.longPressTimer);
-                        }
-                      }}
-                      onTouchEnd={() => clearTimeout(window.longPressTimer)}
-                      onClick={(e) => {
-                        if (selectedTaskIds.length > 0 && isAdmin) {
-                          e.preventDefault();
-                          if (selectedTaskIds.includes(task.id)) {
-                            setSelectedTaskIds(selectedTaskIds.filter(id => id !== task.id));
-                          } else {
-                            setSelectedTaskIds([...selectedTaskIds, task.id]);
-                          }
-                        } else {
-                          openDetail(task);
-                        }
-                      }}>
-                      <div className="eb-card__micro">
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, color: task.clientId ? '#0066CC' : '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          <span style={{ width: 6, height: 6, borderRadius: 3, background: accentColor, flexShrink: 0 }} />
-                          {task.clientId ? getClientName(task) : 'Internal Workspace'}
-                        </span>
-                        <span className={`mob-pill ${pillClass(task.status)}`} style={{ fontSize: 10, padding: '2px 7px', flexShrink: 0 }}>
-                          {task.status || 'To Do'}
-                        </span>
-                      </div>
-                      <div className="eb-task-card__top">
-                        {selectedTaskIds.length > 0 && isAdmin ? (
-                          <input type="checkbox" checked={selectedTaskIds.includes(task.id)} readOnly
-                            style={{ width: 22, height: 22, flexShrink: 0, pointerEvents: 'none' }} />
-                        ) : (
-                          <div
-                            className="eb-task-card__check"
-                            onClick={(e) => handleQuickComplete(e, task)}
-                            style={{
-                              border: `1.75px solid ${isDone ? '#10B981' : isMissed ? '#EF4444' : '#CBD5E1'}`,
-                              background: isDone ? '#10B981' : isMissed ? 'rgba(239,68,68,0.1)' : '#F8FAFC',
-                            }}
-                          >
-                            {isDone && <CheckCircle size={13} color="white" />}
-                            {isMissed && <AlertCircle size={12} color="#EF4444" />}
-                          </div>
-                        )}
-                        <div className={`eb-task-card__title${isDone ? ' done' : ''}`}>{title}</div>
-                      </div>
-
-                      <div className="eb-task-card__meta">
-                        {assignee && (
-                          <span className="eb-tag eb-tag--user" onClick={(e) => { if (isAdmin) { e.stopPropagation(); setEditingField({ id: task.id, field: 'assigneeId', value: task.assigneeId || '' }); } }}>
-                            <span className="eb-avatar-dot">{assignee.name.charAt(0).toUpperCase()}</span>
-                            {assignee.name.split(' ')[0]}
-                          </span>
-                        )}
-                        {urgency && (
-                          <span className={`eb-tag ${urgency.cls}`} onClick={(e) => { if (isAdmin) { e.stopPropagation(); setEditingField({ id: task.id, field: 'dueDate', value: task.dueDate || '' }); } }}>
-                            <Clock size={10} /> {urgency.label}
-                          </span>
-                        )}
-                        {task.priority && !isDone && (
-                          <span className="eb-tag" onClick={(e) => { if (isAdmin) { e.stopPropagation(); setEditingField({ id: task.id, field: 'priority', value: task.priority || '' }); } }} style={{ background: task.priority === 'High' ? 'rgba(239,68,68,0.1)' : task.priority === 'Medium' ? 'rgba(245,158,11,0.12)' : 'rgba(16,185,129,0.1)', color: task.priority === 'High' ? '#DC2626' : task.priority === 'Medium' ? '#D97706' : '#059669' }}>
-                            {task.priority}
-                          </span>
-                        )}
-                        {checklistTotal > 0 && (
-                          <span className="eb-tag eb-tag--checklist">✓ {checklistDone}/{checklistTotal}</span>
-                        )}
-                        {task.reopenReason && !isDone && (
-                          <span className="eb-tag" style={{ background: '#FFFBEB', color: '#B45309', fontWeight: 700 }}>
-                            ↺ Redo Requested
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="eb-task-card__actions">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          {submittedLink && (
-                            <button
-                              type="button"
-                              className="eb-act-btn"
-                              onClick={(e) => { e.stopPropagation(); openWorkLink(submittedLink); }}
-                              style={{ background: '#EFF6FF', color: '#0066CC', border: '1px solid #BFDBFE', fontWeight: 700 }}
-                            >
-                              <ExternalLink size={11} /> Work Link
-                            </button>
-                          )}
-                          {!isDone && canSeeAllTasks && task.assigneeId && task.assigneeId !== currentUser?.uid && (
-                            <button type="button" className="eb-act-btn eb-act-btn--remind" onClick={(e) => { e.stopPropagation(); sendReminder(task); }}>
-                              <Bell size={11} /> Remind
-                            </button>
-                          )}
-                          {!isDone && (
-                            <button type="button" className="eb-act-btn eb-act-btn--done" onClick={(e) => { e.stopPropagation(); openDetail(task); }}>
-                              <CheckCircle size={11} /> Submit
-                            </button>
-                          )}
-                          <button type="button" className="eb-act-btn" onClick={(e) => { e.stopPropagation(); setAuditTask(task); }}>
-                            <Clock size={11} /> Info
-                          </button>
-                        </div>
-                        <span style={{ fontSize: 11.5, fontWeight: 600, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                          Open <ChevronRight size={13} />
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Mobile Pagination — only show when more than 1 page (no empty footer card!) */}
-              {filteredAndSortedTasks.length > itemsPerPage && (
-                <div style={{ padding: '0 14px 16px' }}>
-                  <Pagination currentPage={currentPage} totalItems={filteredAndSortedTasks.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-        </>
-        )}
-
-        {/* ── Assignment & Audit Info Bottom Sheet ───────────── */}
-        {auditTask && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setAuditTask(null)} style={{ position: 'fixed', inset: 0, zIndex: 1003 }} />
-            <div className="mob-sheet" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1004 }}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setAuditTask(null)}>Close</button>
-                <span className="mob-sheet__title">Task Assignment Info</span>
-                <div style={{ minWidth: 50 }} />
-              </div>
-              <div className="mob-sheet__body" style={{ padding: '14px 16px 24px' }}>
-                <div style={{ fontSize: 15, fontWeight: 800, color: '#0F172A', marginBottom: 12 }}>
-                  {getTaskDisplayTitle(auditTask)}
-                </div>
-                {(() => {
-                  const audit = getAssignmentAudit(auditTask);
-                  return (
-                    <div className="mob-form-group" style={{ marginBottom: 14 }}>
-                      <div className="mob-form-row"><span className="mob-form-label">Assigned To</span><span style={{ fontWeight: 700, color: '#0F172A' }}>{audit.assignedTo}</span></div>
-                      <div className="mob-form-row"><span className="mob-form-label">Assigned By</span><span style={{ fontWeight: 700, color: '#0066CC' }}>{audit.assignedBy}</span></div>
-                      <div className="mob-form-row"><span className="mob-form-label">Assigned / Created</span><span style={{ fontWeight: 600, color: '#334155', fontSize: 13 }}>{audit.assignedWhen}</span></div>
-                      <div className="mob-form-row" style={{ borderBottom: 'none' }}><span className="mob-form-label">Last Updated</span><span style={{ fontWeight: 600, color: '#334155', fontSize: 13 }}>{audit.updatedWhen}</span></div>
-                    </div>
-                  );
-                })()}
-                <button type="button" className="mob-btn mob-btn--blue" onClick={() => { const t = auditTask; setAuditTask(null); openDetail(t); }}>
-                  Open Full Task
-                </button>
-              </div>
-            </div>
-          </>,
-          document.body
-        )}
+        <UnifiedWorkStream
+          tasks={tasks}
+          deliverables={deliverables}
+          users={users}
+          clients={clients}
+          currentUser={currentUser}
+          userData={userData}
+          isAdmin={isAdmin}
+          canSeeAllTasks={canSeeAllTasks}
+          cycle={deliveryCycle}
+          setCycle={setDeliveryCycle}
+          onSyncMonth={handleSyncMonthDeliverables}
+          syncing={syncingMonth}
+          offConfig={offConfig}
+          sendNotification={sendNotification}
+          logActivity={logActivity}
+          confirm={confirm}
+          onToast={showMobileToast}
+          showSearch={showMobileSearch}
+          showFilters={isMobileFilterOpen}
+          onCloseFilters={() => setIsMobileFilterOpen(false)}
+        />
 
         {mobileToast && <div className="eb-toast">{mobileToast}</div>}
-
-        {/* Mobile modal moved to end of file to prevent duplicates */}
-
-        {/* ── Mobile Bulk Action Bar ────────────── */}
-        {selectedTaskIds.length > 0 && isAdmin && createPortal(
-          <div style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', background: '#fff', borderTop: '1px solid #E3E3E8', boxShadow: '0 -4px 12px rgba(0,0,0,0.08)', zIndex: 900, padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: 'calc(12px + env(safe-area-inset-bottom))' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 600, color: '#007AFF', fontSize: 15 }}>{selectedTaskIds.length} Tasks Selected</span>
-              <button onClick={() => setSelectedTaskIds([])} style={{ background: 'none', border: 'none', color: '#8E8E93', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}>Cancel</button>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', scrollbarWidth: 'none', paddingBottom: '4px' }}>
-              <select value={bulkAssignUser} onChange={e => setBulkAssignUser(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 14, outline: 'none', flexShrink: 0 }}>
-                <option value="">Assign To...</option>
-                <option value="UNASSIGN">Unassign</option>
-                {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
-              <select value={bulkAssignPriority} onChange={e => setBulkAssignPriority(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 14, outline: 'none', flexShrink: 0 }}>
-                <option value="">Priority...</option>
-                <option value="High">🔴 High</option>
-                <option value="Medium">🟡 Medium</option>
-                <option value="Low">🟢 Low</option>
-              </select>
-              <select value={bulkAssignStatus} onChange={e => setBulkAssignStatus(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 14, outline: 'none', flexShrink: 0 }}>
-                <option value="">Status...</option>
-                <option value="To Do">To Do</option>
-                <option value="Pending">Pending</option>
-                <option value="Done">Done</option>
-              </select>
-              <input type="date" value={bulkAssignDueDate} onChange={e => setBulkAssignDueDate(e.target.value)} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 14, outline: 'none', flexShrink: 0 }} />
-              <button onClick={async () => {
-                await handleBulkDelete();
-              }} style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #FF3B30', background: 'rgba(255,59,48,0.1)', color: '#FF3B30', fontSize: 14, fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Trash2 size={14} /> Delete
-              </button>
-            </div>
-            <button onClick={async () => {
-              await handleBulkAssign();
-            }} disabled={loading || (!bulkAssignUser && !bulkAssignPriority && !bulkAssignStatus && !bulkAssignDueDate)} style={{ background: '#007AFF', color: 'white', border: 'none', padding: '12px', borderRadius: '10px', fontWeight: 600, fontSize: 16, width: '100%', opacity: (loading || (!bulkAssignUser && !bulkAssignPriority && !bulkAssignStatus && !bulkAssignDueDate)) ? 0.5 : 1 }}>
-              Apply Changes
-            </button>
-          </div>,
-          document.body
-        )}
-
-        {/* ── Mobile Quick Edit Sheet ────────────── */}
-        {editingField.id && isMobile && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setEditingField({ id: null, field: null, value: '' })} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 1001, background: 'rgba(0,0,0,0.4)'}} />
-            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1002}}>
-              <div className="mob-sheet__nav" style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 10 }}>
-                <button className="mob-sheet__cancel" onClick={() => setEditingField({ id: null, field: null, value: '' })}>Cancel</button>
-                <span className="mob-sheet__title">Quick Edit</span>
-                <button className="mob-sheet__confirm" onClick={handleInlineSave}>Save</button>
-              </div>
-              <div className="mob-sheet__body" style={{ padding: '16px' }}>
-                {editingField.field === 'priority' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {['High', 'Medium', 'Low', 'None'].map(p => (
-                      <button key={p} onClick={() => setEditingField({...editingField, value: p === 'None' ? '' : p})} style={{ padding: '14px', borderRadius: 12, border: '1px solid #E3E3E8', background: editingField.value === p || (p === 'None' && !editingField.value) ? '#007AFF' : '#F2F2F7', color: editingField.value === p || (p === 'None' && !editingField.value) ? 'white' : '#000', fontSize: 16, fontWeight: 500, cursor: 'pointer' }}>
-                        {p} Priority
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {editingField.field === 'dueDate' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <input type="date" value={editingField.value} onChange={e => setEditingField({...editingField, value: e.target.value})} style={{ padding: '16px', borderRadius: 12, border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 18, outline: 'none' }} />
-                    <button onClick={() => setEditingField({...editingField, value: ''})} style={{ padding: '12px', color: '#FF3B30', background: 'rgba(255,59,48,0.1)', border: 'none', borderRadius: 12, fontSize: 16, fontWeight: 600, cursor: 'pointer' }}>Clear Date</button>
-                  </div>
-                )}
-                {editingField.field === 'assigneeId' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <select value={editingField.value} onChange={e => setEditingField({...editingField, value: e.target.value})} style={{ padding: '16px', borderRadius: 12, border: '1px solid #E3E3E8', background: '#F2F2F7', fontSize: 16, outline: 'none' }}>
-                      <option value="">Unassigned</option>
-                      {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
-                  </div>
-                )}
-              </div>
-            </div>
-          </>, document.body
-        )}
-
-        {/* ── Task Detail Bottom Sheet ────────────── */}
-        {mobileDetail && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setMobileDetail(null)} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 10064}} />
-            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', maxHeight: '86dvh', zIndex: 10065}}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setMobileDetail(null)}>Cancel</button>
-                <span className="mob-sheet__title">Task Detail</span>
-                <div style={{ minWidth:60 }} />
-              </div>
-              <div className="mob-sheet__body">
-                {/* Title + badges */}
-                <div style={{ padding:'16px 16px 0' }}>
-                  <div style={{ display:'flex', gap:6, flexWrap:'wrap', marginBottom:8 }}>
-                    {mobileDetail.priority && (
-                      <span className={`mob-pill ${prioClass(mobileDetail.priority)}`}>{mobileDetail.priority}</span>
-                    )}
-                    <span className={`mob-pill ${pillClass(mobileDetail.status)}`}>{mobileDetail.status || 'To Do'}</span>
-                    {(() => {
-                      const u = getDueUrgency(mobileDetail.dueDate, mobileDetail.status === 'Done');
-                      return u ? <span className={`eb-tag ${u.cls}`} style={{ fontSize: 12, padding: '4px 10px' }}><Clock size={11} /> {u.label} ({mobileDetail.dueDate})</span> : null;
-                    })()}
-                  </div>
-                  {/* Quick Status Switcher */}
-                  <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-                    {['To Do', 'In Progress', 'Done'].map(st => {
-                      const active = (mobileDetail.status || 'To Do') === st;
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={async () => {
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { status: st });
-                            setMobileDetail({ ...mobileDetail, status: st });
-                            showMobileToast(`Status updated to ${st}`);
-                          }}
-                          style={{
-                            flex: 1, padding: '7px 8px', borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                            border: active ? '1.5px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-                            background: active ? 'rgba(0,102,204,0.1)' : '#F8FAFC',
-                            color: active ? '#0066CC' : '#475569'
-                          }}
-                        >
-                          {st}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {isAdmin ? (
-                    <input 
-                      value={mobileDetail.customName ?? mobileDetail.taskName ?? getTaskDisplayTitle(mobileDetail)}
-                      onChange={e => setMobileDetail({...mobileDetail, customName: e.target.value})}
-                      onBlur={async e => {
-                        const val = e.target.value.trim();
-                        if (val) {
-                          if (mobileDetail.type === 'service_task' || mobileDetail.type === 'workflow_task') {
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { customName: val });
-                          } else {
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { taskName: val });
-                          }
-                        }
-                      }}
-                      style={{ margin:'0 0 4px', fontSize:22, fontWeight:700, color:'#000', letterSpacing:'-0.02em', lineHeight:1.2, width: '100%', border: 'none', background: 'transparent', outline: 'none', padding: 0 }}
-                      placeholder="Task Name"
-                    />
-                  ) : (
-                    <h2 style={{ margin:'0 0 4px', fontSize:22, fontWeight:700, color:'#000', letterSpacing:'-0.02em', lineHeight:1.2 }}>
-                      {getTaskDisplayTitle(mobileDetail)}
-                    </h2>
-                  )}
-                  <div style={{ margin:'0 0 12px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    {mobileDetail.clientId && (
-                      <span style={{ color: '#007AFF', fontSize: 13, fontWeight: 600 }}>{getClientName(mobileDetail)}</span>
-                    )}
-                    {getAssignee(mobileDetail) && (
-                      <span style={{ fontSize: 13, color: '#8E8E93' }}>• {getAssignee(mobileDetail).name}</span>
-                    )}
-                  </div>
-                  {(() => {
-                    const audit = getAssignmentAudit(mobileDetail);
-                    return (
-                      <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 12, background: '#F8FAFC', border: '1px solid rgba(15,23,42,0.06)', fontSize: 12, color: '#334155', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                        <div>
-                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Assigned By</div>
-                          <div style={{ fontWeight: 700, color: '#0F172A', marginTop: 1 }}>{audit.assignedBy}</div>
-                        </div>
-                        <div>
-                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Assigned Time</div>
-                          <div style={{ fontWeight: 700, color: '#0F172A', marginTop: 1 }}>{audit.assignedWhen}</div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                {/* Description */}
-                {mobileDetail.description && (
-                  <>
-                    <p className="mob-sec-hdr" style={{ paddingTop:0 }}>Instructions</p>
-                    <div className="mob-group" style={{ marginBottom:0 }}>
-                      <div style={{ padding:'14px 16px', fontSize:15, lineHeight:1.5, color:'#000' }}>
-                        {mobileDetail.description}
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Mobile Checklist */}
-                {(mobileDetail.checklist?.length > 0 || isAdmin || mobileDetail.assigneeId === currentUser?.uid) && (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16 }}>
-                      <p className="mob-sec-hdr" style={{ paddingTop: mobileDetail.description ? 12 : 0 }}>Checklist</p>
-                      {mobileDetail.checklist?.length > 0 && (
-                        <span style={{ fontSize: 12, fontWeight: 700, color: '#059669' }}>
-                          {mobileDetail.checklist.filter(c => c.isDone).length}/{mobileDetail.checklist.length} done
-                        </span>
-                      )}
-                    </div>
-                    {mobileDetail.checklist?.length > 0 && (
-                      <div style={{ margin: '0 16px 8px', height: 5, borderRadius: 999, background: '#E2E8F0', overflow: 'hidden' }}>
-                        <div style={{ width: `${Math.round((mobileDetail.checklist.filter(c => c.isDone).length / mobileDetail.checklist.length) * 100)}%`, height: '100%', background: '#10B981', transition: 'width 0.2s ease' }} />
-                      </div>
-                    )}
-                    <div className="mob-group" style={{ marginBottom: 0 }}>
-                      {(mobileDetail.checklist || []).map((item, idx) => (
-                        <div key={idx} className="mob-form-row" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <input type="checkbox" checked={item.isDone} onChange={async () => {
-                            const newChecklist = [...(mobileDetail.checklist || [])];
-                            newChecklist[idx].isDone = !newChecklist[idx].isDone;
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { checklist: newChecklist });
-                            setMobileDetail({...mobileDetail, checklist: newChecklist});
-                          }} style={{ width: 22, height: 22, cursor: 'pointer' }} />
-                          <span style={{ flex: 1, fontSize: 16, color: item.isDone ? '#8E8E93' : '#000', textDecoration: item.isDone ? 'line-through' : 'none' }}>
-                            {item.text}
-                          </span>
-                          {isAdmin && (
-                            <button onClick={async () => {
-                              const newChecklist = mobileDetail.checklist.filter((_, i) => i !== idx);
-                              await updateDoc(doc(db, 'tasks', mobileDetail.id), { checklist: newChecklist });
-                              setMobileDetail({...mobileDetail, checklist: newChecklist});
-                            }} style={{ background: 'none', border: 'none', color: '#FF3B30', padding: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              <X size={18} />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {(isAdmin || mobileDetail.assigneeId === currentUser?.uid) && (
-                        <div className="mob-form-row" style={{ padding: '8px 16px', borderBottom: 'none', display: 'flex', gap: '8px' }}>
-                          <input type="text" placeholder="Add checklist item..." value={taskChecklistForm} onChange={e => setTaskChecklistForm(e.target.value)} onKeyDown={async e => {
-                            if (e.key === 'Enter' && taskChecklistForm.trim()) {
-                              const newChecklist = [...(mobileDetail.checklist || []), { text: taskChecklistForm, isDone: false }];
-                              await updateDoc(doc(db, 'tasks', mobileDetail.id), { checklist: newChecklist });
-                              setMobileDetail({...mobileDetail, checklist: newChecklist});
-                              setTaskChecklistForm('');
-                            }
-                          }} style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 16 }} />
-                          <button onClick={async () => {
-                            if (!taskChecklistForm.trim()) return;
-                            const newChecklist = [...(mobileDetail.checklist || []), { text: taskChecklistForm, isDone: false }];
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { checklist: newChecklist });
-                            setMobileDetail({...mobileDetail, checklist: newChecklist});
-                            setTaskChecklistForm('');
-                          }} style={{ background: '#007AFF', color: 'white', border: 'none', borderRadius: 8, padding: '6px 12px', fontWeight: 600, fontSize: 14 }}>Add</button>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {/* Submitted Drive / Work Link (1-tap open, zero copy-paste needed!) */}
-                {getTaskLink(mobileDetail) && (
-                  <div style={{ padding: '14px 16px 0' }}>
-                    <button
-                      type="button"
-                      onClick={() => openWorkLink(getTaskLink(mobileDetail))}
-                      style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 13.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Link2 size={15} /> Open Submitted Drive / Work Link</span>
-                      <ExternalLink size={15} />
-                    </button>
-                  </div>
-                )}
-
-                {getTaskSubmittedNotes(mobileDetail) && isDoneTask(mobileDetail) && (
-                  <>
-                    <p className="mob-sec-hdr">Submitted Notes</p>
-                    <div className="mob-group" style={{ marginBottom: 0 }}>
-                      <div style={{ padding: '12px 16px', fontSize: 14.5, lineHeight: 1.5, color: '#0F172A' }}>
-                        {getTaskSubmittedNotes(mobileDetail)}
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Returned for Redo Warning */}
-                {mobileDetail.reopenReason && !isDoneTask(mobileDetail) && (
-                  <div style={{ margin: '12px 16px 0', padding: '10px 12px', borderRadius: 12, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#B45309', fontSize: 13, fontWeight: 700 }}>
-                    ↺ Returned for Redo: {mobileDetail.reopenReason}
-                  </div>
-                )}
-
-                {/* Notes + Drive Link for submitting work (always works even when overdue!) */}
-                {!isDoneTask(mobileDetail) && (
-                  <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' }}>
-                      <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Google Drive / Work Link</p>
-                      <button
-                        type="button"
-                        onClick={() => openWorkLink('https://drive.google.com')}
-                        style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
-                      >
-                        <ExternalLink size={12} /> Open Drive
-                      </button>
-                    </div>
-                    <div className="mob-form-group" style={{ marginBottom: 6 }}>
-                      <div className="mob-form-row" style={{ padding:'11px 14px' }}>
-                        <input className="mob-form-input" type="url" placeholder="Paste Google Drive or deliverable link…"
-                          value={mobileLink} onChange={e => setMobileLink(e.target.value)}
-                          style={{ border:'none', outline:'none', background:'transparent', fontSize:15, flex:1 }} />
-                      </div>
-                    </div>
-                    {mobileLink.trim() && (
-                      <div style={{ padding: '0 16px 6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => openWorkLink(mobileLink)}
-                          style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
-                        >
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={13} /> Test Click Link</span>
-                          <ExternalLink size={13} />
-                        </button>
-                      </div>
-                    )}
-                    <p className="mob-sec-hdr">Completion Notes</p>
-                    <div className="mob-form-group" style={{ padding: '8px' }}>
-                      <AutoGrowTextarea
-                        minHeight={64}
-                        maxHeight={160}
-                        placeholder="Add short note about your completed work…"
-                        value={mobileNotes}
-                        onChange={e => setMobileNotes(e.target.value)}
-                        style={{ border: 'none', padding: '6px 8px', fontSize: '14.5px' }}
-                      />
-                    </div>
-                  </>
-                )}
-
-                {/* Admin Assign / Reassign */}
-                {canSeeAllTasks && (
-                  <>
-                    <p className="mob-sec-hdr">Assigned Teammate</p>
-                    <div className="mob-form-group" style={{ marginBottom:0 }}>
-                      <div className="mob-form-row">
-                        <span className="mob-form-label">Team Member</span>
-                        <select className="mob-form-select"
-                          value={mobileDetail.assigneeId || ''}
-                          onChange={async e => {
-                            const val = e.target.value;
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), {
-                              assigneeId: val || null,
-                              status: isDoneTask(mobileDetail) ? mobileDetail.status : (val ? 'Pending' : 'To Do'),
-                            });
-                            setMobileDetail({ ...mobileDetail, assigneeId: val || null });
-                            showMobileToast('Assignee updated');
-                          }}>
-                          <option value="">— Unassigned —</option>
-                          {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Admin Return for Redo + Remind + Delete */}
-                {canSeeAllTasks && (
-                  <>
-                    <p className="mob-sec-hdr" style={{ paddingTop: 14 }}>Return for Redo / Admin Actions</p>
-                    <div style={{ margin: '0 16px', background: '#FFFFFF', borderRadius: 14, padding: 12, border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <AutoGrowTextarea
-                        minHeight={44}
-                        maxHeight={110}
-                        value={redoReason}
-                        onChange={(e) => setRedoReason(e.target.value)}
-                        placeholder="Need revision or client change? Write reason to return for redo..."
-                        style={{ fontSize: '13px', padding: '8px 10px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC' }}
-                      />
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={handleReturnForRedo}
-                          style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: 'none', background: '#FFFBEB', color: '#B45309', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}
-                        >
-                          <RotateCcw size={14} /> Return for Redo
-                        </button>
-                        {!isDoneTask(mobileDetail) && mobileDetail.assigneeId && mobileDetail.assigneeId !== currentUser?.uid && (
-                          <button
-                            type="button"
-                            onClick={() => { sendReminder(mobileDetail); setMobileDetail(null); }}
-                            style={{ padding: '10px 12px', borderRadius: 10, border: 'none', background: '#F3E5F5', color: '#7B1FA2', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
-                          >
-                            <Bell size={14} /> Remind
-                          </button>
-                        )}
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={handleDeleteSingleTask}
-                            style={{ padding: '10px 12px', borderRadius: 10, border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
-                          >
-                            <Trash2 size={14} /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div className="mob-spacer-lg" />
-              </div>
-
-              {/* Sheet Footer */}
-              <div className="mob-sheet__footer" style={{ position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E3E8', zIndex: 10, paddingBottom: 'calc(14px + env(safe-area-inset-bottom))' }}>
-                {!isDoneTask(mobileDetail) && (mobileDetail.assigneeId === currentUser?.uid || canSeeAllTasks) ? (
-                  <button className="mob-btn mob-btn--green" onClick={handleMobileSubmit}>
-                    <CheckCircle size={20} /> Submit Work &amp; Mark Done
-                  </button>
-                ) : (
-                  <button className="mob-btn mob-btn--ghost" onClick={() => setMobileDetail(null)}>
-                    Close
-                  </button>
-                )}
-              </div>
-            </div>
-          </>,
-          document.body
-        )}
-
-        {/* ── Create Task Bottom Sheet (Admin) ─────── */}
-        {isAdmin && mobileCreateOpen && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setMobileCreateOpen(false)} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 999}} />
-            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1000}}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setMobileCreateOpen(false)}>Cancel</button>
-                <span className="mob-sheet__title">New Task</span>
-                <button className="mob-sheet__confirm" onClick={async e => { await handleCreateTask(e); setMobileCreateOpen(false); }}>Create</button>
-              </div>
-              <div className="mob-sheet__body">
-                <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Task Info</p>
-                <div className="mob-form-group">
-                  <div className="mob-form-row" style={{ padding:'12px 16px' }}>
-                    <input className="mob-form-input" placeholder="Task name *" required
-                      value={newTaskForm.taskName} onChange={e => setNewTaskForm({...newTaskForm, taskName:e.target.value})}
-                      style={{ border:'none', outline:'none', background:'transparent', fontSize:17, flex:1 }} />
-                  </div>
-                  <div className="mob-form-row">
-                    <span className="mob-form-label">Assign to</span>
-                    <select className="mob-form-select" value={newTaskForm.assigneeId}
-                      onChange={e => setNewTaskForm({...newTaskForm, assigneeId:e.target.value})}>
-                      <option value="">Unassigned</option>
-                      {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
-                  </div>
-                  <div className="mob-form-row">
-                    <span className="mob-form-label">Priority</span>
-                    <select className="mob-form-select" value={newTaskForm.priority}
-                      onChange={e => setNewTaskForm({...newTaskForm, priority:e.target.value})}>
-                      <option value="">None</option>
-                      <option value="High">🔴 High</option>
-                      <option value="Medium">🟡 Medium</option>
-                      <option value="Low">🟢 Low</option>
-                    </select>
-                  </div>
-                  <div className="mob-form-row">
-                    <span className="mob-form-label">Due Date</span>
-                    <input type="date" className="mob-form-select"
-                      value={newTaskForm.dueDate} onChange={e => setNewTaskForm({...newTaskForm, dueDate:e.target.value})} />
-                  </div>
-                  <div className="mob-form-row" style={{ borderBottom:'none' }}>
-                    <span className="mob-form-label">Client</span>
-                    <select className="mob-form-select" value={newTaskForm.clientId}
-                      onChange={e => setNewTaskForm({...newTaskForm, clientId:e.target.value})}>
-                      <option value="">Internal / No Client</option>
-                      {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div className="mob-spacer-lg" />
-              </div>
-              <div className="mob-sheet__footer" style={{ position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E3E8', zIndex: 10 }}>
-                <button className="mob-btn mob-btn--blue"
-                  disabled={!newTaskForm.taskName}
-                  onClick={async e => { await handleCreateTask(e); setMobileCreateOpen(false); }}>
-                  <Plus size={20} /> Create Task
-                </button>
-              </div>
-            </div>
-          </>,
-          document.body
-        )}
-
-        {/* ── Mobile Menu & Filters Bottom Sheet ───────────── */}
-        {isMobileFilterOpen && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setIsMobileFilterOpen(false)} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 9998}} />
-            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 9999}}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => {
-                  setFilterClient(''); setFilterUser(''); setFilterPriority('');
-                }}>Clear</button>
-                <span className="mob-sheet__title">Menu & Filters</span>
-                <button className="mob-sheet__confirm" onClick={() => setIsMobileFilterOpen(false)}>Done</button>
-              </div>
-              <div className="mob-sheet__body" style={{ padding: '16px', paddingBottom: '300px' }}>
-                
-                <p className="mob-sec-hdr" style={{ paddingTop: 0 }}>Views</p>
-                <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '16px', scrollbarWidth: 'none' }}>
-                  <button onClick={() => { setActiveEngineTab('Tasks'); setIsMobileFilterOpen(false); }} style={{ padding: '10px 20px', borderRadius: '12px', border: 'none', background: activeEngineTab === 'Tasks' ? '#007AFF' : '#E3E3E8', color: activeEngineTab === 'Tasks' ? 'white' : '#3C3C43', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><ListTodo size={16}/> Tasks</button>
-                  <button onClick={() => { setActiveEngineTab('Team Status'); setIsMobileFilterOpen(false); }} style={{ padding: '10px 20px', borderRadius: '12px', border: 'none', background: activeEngineTab === 'Team Status' ? '#007AFF' : '#E3E3E8', color: activeEngineTab === 'Team Status' ? 'white' : '#3C3C43', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><UsersIcon size={16}/> Team Status</button>
-                  <button onClick={() => { setActiveEngineTab('Client Services'); setIsMobileFilterOpen(false); }} style={{ padding: '10px 20px', borderRadius: '12px', border: 'none', background: activeEngineTab === 'Client Services' ? '#007AFF' : '#E3E3E8', color: activeEngineTab === 'Client Services' ? 'white' : '#3C3C43', fontWeight: 600, flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><Briefcase size={16}/> Services</button>
-                </div>
-
-                <p className="mob-sec-hdr">Filters</p>
-                <div className="mob-form-group">
-                  <div className="mob-form-row">
-                    <span className="mob-form-label">Client</span>
-                    <select className="mob-form-select" value={filterClient} onChange={e => setFilterClient(e.target.value)}>
-                      <option value="">All Clients</option>
-                      {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </div>
-                  <div className="mob-form-row">
-                    <span className="mob-form-label">Assignee</span>
-                    <select className="mob-form-select" value={filterUser} onChange={e => setFilterUser(e.target.value)}>
-                      <option value="">All Assignees</option>
-                      {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
-                  </div>
-                  <div className="mob-form-row" style={{ borderBottom: 'none' }}>
-                    <span className="mob-form-label">Priority</span>
-                    <select className="mob-form-select" value={filterPriority} onChange={e => setFilterPriority(e.target.value)}>
-                      <option value="">All Priorities</option>
-                      <option value="High">High</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Low">Low</option>
-                    </select>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          </>,
-          document.body
-        )}
-
-
       </div>
     );
   }
@@ -2022,7 +1041,7 @@ const EvoBoard = () => {
                       <td style={{ padding: '10px 14px', fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)' }}>{(currentPage - 1) * itemsPerPage + idx + 1}</td>
                       <td style={{ padding: '10px 14px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <span style={{ color: getStatusColor(task.status), fontSize: '16px', textShadow: `0 0 8px ${getStatusColor(task.status)}60` }}>●</span>
+                          <span style={{ color: getStatusColor(task.status), fontSize: '16px', textShadow: `0 0 8px ${getStatusColor(task.status)}60` }}>â—</span>
                           {editingField.id === task.id && editingField.field === 'title' ? (
                             <input 
                               type="text" 
@@ -2159,7 +1178,7 @@ const EvoBoard = () => {
                 <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 2 }}>
                   <div className="evo-mob-search-box">
                     <Search size={16} color="#94A3B8" />
-                    <input type="text" placeholder="Search team members…" value={teamSearch} onChange={e => setTeamSearch(e.target.value)} />
+                    <input type="text" placeholder="Search team membersâ€¦" value={teamSearch} onChange={e => setTeamSearch(e.target.value)} />
                     {teamSearch && (
                       <button type="button" onClick={() => setTeamSearch('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
                         <X size={12} />
@@ -2187,7 +1206,7 @@ const EvoBoard = () => {
                             </div>
                             <div>
                               <div style={{ fontWeight: 700, fontSize: '15px', color: '#0F172A' }}>{user.name}</div>
-                              <div style={{ color: '#64748B', fontSize: '12.5px', fontWeight: 500 }}>{user.role || 'Team Member'} · {donePct}% rate</div>
+                              <div style={{ color: '#64748B', fontSize: '12.5px', fontWeight: 500 }}>{user.role || 'Team Member'} Â· {donePct}% rate</div>
                             </div>
                           </div>
                           <button type="button" onClick={(e) => { e.stopPropagation(); sendReminder(user.id); }} style={{ padding: '6px 12px', background: 'rgba(0,102,204,0.09)', border: 'none', color: '#0066CC', borderRadius: '10px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', flexShrink: 0 }}>
@@ -2216,7 +1235,7 @@ const EvoBoard = () => {
                   })
                 )}
                 </div>
-                {/* ── Assignment & Audit Info Bottom Sheet ───────────── */}
+                {/* â”€â”€ Assignment & Audit Info Bottom Sheet â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
         {auditTask && createPortal(
           <>
             <div className="mob-overlay" onClick={() => setAuditTask(null)} style={{ position: 'fixed', inset: 0, zIndex: 1003 }} />
@@ -2331,7 +1350,7 @@ const EvoBoard = () => {
                 <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 2 }}>
                   <div className="evo-mob-search-box">
                     <Search size={16} color="#94A3B8" />
-                    <input type="text" placeholder="Search clients or services…" value={serviceSearch} onChange={e => setServiceSearch(e.target.value)} />
+                    <input type="text" placeholder="Search clients or servicesâ€¦" value={serviceSearch} onChange={e => setServiceSearch(e.target.value)} />
                     {serviceSearch && (
                       <button type="button" onClick={() => setServiceSearch('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
                         <X size={12} />
@@ -2360,7 +1379,7 @@ const EvoBoard = () => {
                                 <div key={svc.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', background: '#F8FAFC', padding: '7px 10px', borderRadius: '10px', border: '1px solid rgba(15,23,42,0.06)' }}>
                                   <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#0066CC', background: 'rgba(0,102,204,0.1)', padding: '2px 6px', borderRadius: '5px' }}>#{svc.prioritySeq}</span>
                                   <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#1E293B' }}>{svc.name}</span>
-                                  <span style={{ fontSize: '11.5px', color: '#EA580C', fontWeight: 800 }}>×{svc.quantity}</span>
+                                  <span style={{ fontSize: '11.5px', color: '#EA580C', fontWeight: 800 }}>Ã—{svc.quantity}</span>
                                 </div>
                               ))}
                             </div>
@@ -2426,7 +1445,7 @@ const EvoBoard = () => {
       <SideDrawer 
         isOpen={isTaskModalOpen && activeTask}
         onClose={() => { setIsTaskModalOpen(false); setActiveTask(null); }}
-        title={<div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><span style={{ color: getStatusColor(activeTask?.status), fontSize: '20px' }}>●</span> {activeTask ? getTaskDisplayTitle(activeTask) : ''}</div>}
+        title={<div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><span style={{ color: getStatusColor(activeTask?.status), fontSize: '20px' }}>â—</span> {activeTask ? getTaskDisplayTitle(activeTask) : ''}</div>}
         width="800px"
       >
         {activeTask && (
