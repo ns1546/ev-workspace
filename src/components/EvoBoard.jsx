@@ -15,6 +15,7 @@ import { useActivity } from '../contexts/ActivityContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import Pagination from './Pagination';
 import SideDrawer from './SideDrawer';
+import MobileBottomSheet from './MobileBottomSheet';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
 
@@ -142,118 +143,81 @@ const EvoBoard = () => {
           )}
         </div>
 
-        {/* 7-Section EvoBoard Hub Bottom Sheet (Portaled above Nova) */}
-        {sectionMenuOpen &&
-          createPortal(
-            <div
-              onClick={() => setSectionMenuOpen(false)}
-              style={{
-                position: 'fixed',
-                inset: 0,
-                background: 'rgba(15,23,42,0.52)',
-                backdropFilter: 'blur(4px)',
-                zIndex: 10100,
-                display: 'flex',
-                alignItems: 'flex-end',
-                justifyContent: 'center',
-              }}
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  width: '100%',
-                  maxWidth: '520px',
-                  background: '#F2F2F7',
-                  borderRadius: '24px 24px 0 0',
-                  overflow: 'hidden',
-                  boxShadow: '0 -12px 42px rgba(15,23,42,0.26)',
-                }}
-              >
-                <div style={{ background: '#FFFFFF', padding: '10px 16px 12px', borderBottom: '0.5px solid #E2E8F0' }}>
-                  <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Views</div>
-                      <div style={{ fontSize: '12px', color: '#64748B' }}>Switch between work, team, clients &amp; planning</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSectionMenuOpen(false)}
-                      style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                </div>
-
-                <div
+        {/* 7-Section EvoBoard Hub Bottom Sheet (Native Finger-Drag to Close, No × Button) */}
+        <MobileBottomSheet
+          open={sectionMenuOpen}
+          onClose={() => setSectionMenuOpen(false)}
+          maxWidth="520px"
+          header={
+            <div>
+              <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Views</div>
+              <div style={{ fontSize: '12px', color: '#64748B' }}>Switch between work, team, clients &amp; planning</div>
+            </div>
+          }
+        >
+          <div
+            style={{
+              padding: '12px 14px calc(30px + env(safe-area-inset-bottom))',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '9px',
+            }}
+          >
+            {EVO_SECTIONS.map((sec) => {
+              const Icon = sec.icon;
+              const active = activeEngineTab === sec.key;
+              return (
+                <button
+                  key={sec.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveEngineTab(sec.key);
+                    setCurrentPage(1);
+                    setSectionMenuOpen(false);
+                  }}
                   style={{
-                    padding: '12px 14px calc(30px + env(safe-area-inset-bottom))',
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '9px',
-                    maxHeight: '72dvh',
-                    overflowY: 'auto',
+                    textAlign: 'left',
+                    padding: '12px',
+                    borderRadius: '16px',
+                    border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
+                    background: '#FFFFFF',
+                    boxShadow: active ? `0 4px 14px ${sec.color}22` : '0 1px 3px rgba(15,23,42,0.04)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    cursor: 'pointer',
                   }}
                 >
-                  {EVO_SECTIONS.map((sec) => {
-                    const Icon = sec.icon;
-                    const active = activeEngineTab === sec.key;
-                    return (
-                      <button
-                        key={sec.key}
-                        type="button"
-                        onClick={() => {
-                          setActiveEngineTab(sec.key);
-                          setCurrentPage(1);
-                          setSectionMenuOpen(false);
-                        }}
-                        style={{
-                          textAlign: 'left',
-                          padding: '12px',
-                          borderRadius: '16px',
-                          border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
-                          background: active ? '#FFFFFF' : '#FFFFFF',
-                          boxShadow: active ? `0 4px 14px ${sec.color}22` : '0 1px 3px rgba(15,23,42,0.04)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '8px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span
-                            style={{
-                              width: 34,
-                              height: 34,
-                              borderRadius: '11px',
-                              background: sec.bg,
-                              color: sec.color,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Icon size={17} />
-                          </span>
-                          {active && (
-                            <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: sec.bg, color: sec.color }}>
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{sec.label}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>{sec.desc}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>,
-            document.body
-          )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: '11px',
+                        background: sec.bg,
+                        color: sec.color,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Icon size={17} />
+                    </span>
+                    {active && (
+                      <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: sec.bg, color: sec.color }}>
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{sec.label}</div>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>{sec.desc}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </MobileBottomSheet>
       </>
     );
   };

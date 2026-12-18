@@ -38,6 +38,7 @@ import {
 import DelayReportSheet from './DelayReportSheet';
 import AutoGrowTextarea from '../components/AutoGrowTextarea';
 import MobileExpandableText from '../components/MobileExpandableText';
+import MobileBottomSheet from '../components/MobileBottomSheet';
 
 function getDuePill(dueDate, isDone, todayStr, isUnassigned = false) {
   if (isDone) return { label: 'Done', color: '#059669', bg: '#ECFDF5' };
@@ -856,18 +857,6 @@ export default function UnifiedWorkStream({
             const groupKey = `${item.clientId || ''}__${String(item.raw?.serviceName || '').trim().toLowerCase()}`;
             const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
 
-            const accentBar = item.isDone
-              ? '#10B981'
-              : item.isPendingVerify
-              ? '#7C3AED'
-              : item.isLate
-              ? '#DC2626'
-              : item.badgeType === 'extra'
-              ? '#F97316'
-              : item.badgeType === 'package'
-              ? '#0066CC'
-              : '#64748B';
-
             return (
               <div
                 key={`${item.kind}_${item.id}`}
@@ -875,8 +864,8 @@ export default function UnifiedWorkStream({
                 style={{
                   background: '#FFFFFF',
                   borderRadius: '16px',
-                  padding: '13px 14px 13px 17px',
-                  boxShadow: `inset 4px 0 0 ${accentBar}, 0 2px 8px rgba(15,23,42,0.05)`,
+                  padding: '13px 14px',
+                  boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
                   border: item.isPendingVerify
                     ? '1px solid #C4B5FD'
                     : item.reopenReason
@@ -1079,154 +1068,123 @@ export default function UnifiedWorkStream({
         )}
       </div>
 
-      {/* Filter Bottom Sheet */}
-      {showFilters &&
-        createPortal(
-          <div
-            onClick={onCloseFilters}
-            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)', zIndex: 10095, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{ width: '100%', maxWidth: '500px', background: '#F2F2F7', borderRadius: '24px 24px 0 0', overflow: 'hidden' }}
-            >
-              <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <button type="button" onClick={() => { setFilterClient(''); setFilterUser(''); setTypeFilter('all'); }} style={{ border: 'none', background: 'none', color: '#DC2626', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}>
-                  Reset
-                </button>
-                <span style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>Filter All Work</span>
-                <button type="button" onClick={onCloseFilters} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: '14.5px', fontWeight: 800, cursor: 'pointer' }}>
-                  Done
-                </button>
-              </div>
-              <div style={{ padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Client</label>
-                  <select value={filterClient} onChange={(e) => setFilterClient(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
-                    <option value="">All Clients</option>
-                    {clients.filter((c) => c.status !== 'Closed').map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-                {canSeeAllTasks && (
-                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Team Member</label>
-                    <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
-                      <option value="">All Team Members</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
+      {/* Filter Bottom Sheet (Drag down or tap outside to close) */}
+      <MobileBottomSheet
+        open={Boolean(showFilters)}
+        onClose={onCloseFilters}
+        maxWidth="500px"
+        header={
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <button type="button" onClick={() => { setFilterClient(''); setFilterUser(''); setTypeFilter('all'); }} style={{ border: 'none', background: 'none', color: '#DC2626', fontSize: '13.5px', fontWeight: 700, cursor: 'pointer' }}>
+              Reset
+            </button>
+            <span style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>Filter All Work</span>
+            <button type="button" onClick={onCloseFilters} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: '14px', fontWeight: 800, cursor: 'pointer' }}>
+              Apply
+            </button>
+          </div>
+        }
+      >
+        <div style={{ padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Client</label>
+            <select value={filterClient} onChange={(e) => setFilterClient(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
+              <option value="">All Clients</option>
+              {clients.filter((c) => c.status !== 'Closed').map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          {canSeeAllTasks && (
+            <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>Team Member</label>
+              <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 600, background: '#F8FAFC' }}>
+                <option value="">All Team Members</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                ))}
+              </select>
             </div>
-          </div>,
-          document.body
-        )}
+          )}
+        </div>
+      </MobileBottomSheet>
 
-      {/* ONE UNIFIED WORK DETAIL & SUBMIT SHEET (Works for BOTH 1-Step & Step-by-Step!) */}
-      {liveActiveItem &&
-        createPortal(
-          <div
-            onClick={() => !submitting && setActiveItem(null)}
-            style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.54)', backdropFilter: 'blur(4px)', zIndex: 10095, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              onTouchStart={(e) => setTouchStartY(e.touches[0].clientY)}
-              onTouchEnd={(e) => {
-                if (touchStartY !== null && e.changedTouches[0].clientY - touchStartY > 90 && !submitting) {
-                  setActiveItem(null);
-                }
-                setTouchStartY(null);
-              }}
-              style={{
-                width: '100%',
-                maxWidth: '540px',
-                maxHeight: '90dvh',
-                background: '#F2F2F7',
-                borderRadius: '24px 24px 0 0',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                boxShadow: '0 -12px 42px rgba(15,23,42,0.28)',
-              }}
-            >
-              {/* Header */}
-              <div style={{ background: '#FFFFFF', padding: '8px 16px 12px', borderBottom: '0.5px solid #E2E8F0', flexShrink: 0 }}>
-                <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC' }}>{liveActiveItem.clientName}</span>
-                      {(() => {
-                        const b = getBadgeMeta(liveActiveItem.badgeType);
-                        return (
-                          <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: b.bg, color: b.color }}>
-                            {b.label}
-                          </span>
-                        );
-                      })()}
-                      {(() => {
-                        const d = getDuePill(liveActiveItem.dueDate, liveActiveItem.isDone, todayStr, liveActiveItem.isUnassigned);
-                        return (
-                          <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: d.bg, color: d.color }}>
-                            {d.label}
-                          </span>
-                        );
-                      })()}
-                    </div>
-                    <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
-                      {liveActiveItem.title}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                    {canSeeAllTasks && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!editingDetails) {
-                            setEditDraft({
-                              title: liveActiveItem.title || '',
-                              description: liveActiveItem.raw?.description || liveActiveItem.raw?.details || '',
-                              clientId: liveActiveItem.clientId || '',
-                              assigneeId: liveActiveItem.assigneeId || '',
-                              dueDate: liveActiveItem.dueDate || '',
-                              priority: liveActiveItem.priority || 'Medium',
-                              isAddOn: liveActiveItem.badgeType === 'extra',
-                            });
-                          }
-                          setEditingDetails((v) => !v);
-                        }}
-                        style={{
-                          height: 32,
-                          padding: '0 10px',
-                          borderRadius: '999px',
-                          border: editingDetails ? '1.5px solid #0066CC' : 'none',
-                          background: editingDetails ? '#EFF6FF' : '#F1F5F9',
-                          color: editingDetails ? '#0066CC' : '#334155',
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Edit3 size={13} /> {editingDetails ? 'Done Edit' : 'Edit'}
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setActiveItem(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-                      <X size={16} />
-                    </button>
-                  </div>
+      {/* ONE UNIFIED WORK DETAIL & SUBMIT SHEET (Native Finger-Drag to Close, No × Button!) */}
+      <MobileBottomSheet
+        open={Boolean(liveActiveItem)}
+        onClose={() => setActiveItem(null)}
+        disabled={submitting}
+        maxWidth="540px"
+        maxHeight="90dvh"
+        header={
+          liveActiveItem && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC' }}>{liveActiveItem.clientName}</span>
+                  {(() => {
+                    const b = getBadgeMeta(liveActiveItem.badgeType);
+                    return (
+                      <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: b.bg, color: b.color }}>
+                        {b.label}
+                      </span>
+                    );
+                  })()}
+                  {(() => {
+                    const d = getDuePill(liveActiveItem.dueDate, liveActiveItem.isDone, todayStr, liveActiveItem.isUnassigned);
+                    return (
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: d.bg, color: d.color }}>
+                        {d.label}
+                      </span>
+                    );
+                  })()}
+                </div>
+                <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
+                  {liveActiveItem.title}
                 </div>
               </div>
-
-              {/* Scrollable Body */}
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {canSeeAllTasks && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!editingDetails) {
+                      setEditDraft({
+                        title: liveActiveItem.title || '',
+                        description: liveActiveItem.raw?.description || liveActiveItem.raw?.details || '',
+                        clientId: liveActiveItem.clientId || '',
+                        assigneeId: liveActiveItem.assigneeId || '',
+                        dueDate: liveActiveItem.dueDate || '',
+                        priority: liveActiveItem.priority || 'Medium',
+                        isAddOn: liveActiveItem.badgeType === 'extra',
+                      });
+                    }
+                    setEditingDetails((v) => !v);
+                  }}
+                  style={{
+                    height: 32,
+                    padding: '0 11px',
+                    borderRadius: '999px',
+                    border: editingDetails ? '1.5px solid #0066CC' : 'none',
+                    background: editingDetails ? '#EFF6FF' : '#F1F5F9',
+                    color: editingDetails ? '#0066CC' : '#334155',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Edit3 size={13} /> {editingDetails ? 'Done Edit' : 'Edit'}
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
+        {liveActiveItem && (
+          <div style={{ padding: '14px 16px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {/* FULL ADMIN EDIT PANEL (Title, Instructions, Client, Due Date, Priority/Type, Assignee) */}
                 {editingDetails && canSeeAllTasks && (
                   <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '13px', border: '1.5px solid #93C5FD', display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 4px 14px rgba(0,102,204,0.08)' }}>
@@ -1747,11 +1705,9 @@ export default function UnifiedWorkStream({
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-          </div>,
-          document.body
+          </div>
         )}
+      </MobileBottomSheet>
 
       {/* Delay Auto-Reschedule Sheet */}
       {delayTarget && (

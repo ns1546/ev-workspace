@@ -11,6 +11,7 @@ import { openWorkLink } from './templates';
 import { performStageAction } from './deliveryActions';
 import AutoGrowTextarea from '../components/AutoGrowTextarea';
 import MobileExpandableText from '../components/MobileExpandableText';
+import MobileBottomSheet from '../components/MobileBottomSheet';
 
 /**
  * MyDayStagesSection — Shows a user's assigned multi-stage deliverables in My Day.
@@ -244,80 +245,76 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
         );
       })}
 
-      {/* Stage Submit + Drive Link Bottom Sheet */}
-      {activeSubmit && createPortal(
-        <div
-          onClick={() => setActiveSubmit(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(3px)', zIndex: 10070, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '480px', maxHeight: '85dvh', background: '#FFFFFF', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
-          >
-            <div style={{ padding: '14px 16px', borderBottom: '0.5px solid #E5E5EA', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeSubmit.deliverable.clientName}</div>
-                <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                  {activeSubmit.deliverable.title} · {activeSubmit.stage.label}
-                </div>
+      {/* Stage Submit + Drive Link Bottom Sheet (Native Finger-Drag to Close, No × Button) */}
+      <MobileBottomSheet
+        open={Boolean(activeSubmit)}
+        onClose={() => setActiveSubmit(null)}
+        disabled={saving}
+        maxWidth="480px"
+        maxHeight="85dvh"
+        background="#FFFFFF"
+        header={
+          activeSubmit && (
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{activeSubmit.deliverable.clientName}</div>
+              <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+                {activeSubmit.deliverable.title} · {activeSubmit.stage.label}
               </div>
-              <button type="button" onClick={() => setActiveSubmit(null)} style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-                <X size={16} />
-              </button>
             </div>
-
-            <div style={{ padding: '16px 16px calc(38px + env(safe-area-inset-bottom))', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>Google Drive / Work Link</span>
-                <button
-                  type="button"
-                  onClick={() => openWorkLink('https://drive.google.com')}
-                  style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: '8px', padding: '5px 9px', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                >
-                  <ExternalLink size={12} /> Open Drive
-                </button>
-              </div>
-              <input
-                type="url"
-                placeholder="Paste Google Drive or file link..."
-                value={workLink}
-                onChange={(e) => setWorkLink(e.target.value)}
-                style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box' }}
-              />
-              {workLink.trim() && (
-                <button
-                  type="button"
-                  onClick={() => openWorkLink(workLink)}
-                  style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><Link2 size={13} /> Test Click Link</span>
-                  <ExternalLink size={13} />
-                </button>
-              )}
-              <AutoGrowTextarea
-                minHeight={56}
-                maxHeight={150}
-                placeholder="Notes or summary (optional)..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
+          )
+        }
+      >
+        {activeSubmit && (
+          <div style={{ padding: '16px 16px calc(38px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>Google Drive / Work Link</span>
               <button
                 type="button"
-                disabled={saving}
-                onClick={handleComplete}
-                style={{ width: '100%', padding: '13px', borderRadius: '12px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '14px', fontWeight: 800, cursor: 'pointer' }}
+                onClick={() => openWorkLink('https://drive.google.com')}
+                style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: '8px', padding: '5px 9px', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
               >
-                {saving
-                  ? 'Saving...'
-                  : activeSubmit.stage.needsVerify && !isManager
-                  ? 'Submit for Verification'
-                  : 'Complete & Pass to Next Step'}
+                <ExternalLink size={12} /> Open Drive
               </button>
             </div>
+            <input
+              type="url"
+              placeholder="Paste Google Drive or file link..."
+              value={workLink}
+              onChange={(e) => setWorkLink(e.target.value)}
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box' }}
+            />
+            {workLink.trim() && (
+              <button
+                type="button"
+                onClick={() => openWorkLink(workLink)}
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><Link2 size={13} /> Test Click Link</span>
+                <ExternalLink size={13} />
+              </button>
+            )}
+            <AutoGrowTextarea
+              minHeight={56}
+              maxHeight={150}
+              placeholder="Notes or summary (optional)..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleComplete}
+              style={{ width: '100%', padding: '13px', borderRadius: '12px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '14px', fontWeight: 800, cursor: 'pointer' }}
+            >
+              {saving
+                ? 'Saving...'
+                : activeSubmit.stage.needsVerify && !isManager
+                ? 'Submit for Verification'
+                : 'Complete & Pass to Next Step'}
+            </button>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </MobileBottomSheet>
     </div>
   );
 }

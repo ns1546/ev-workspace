@@ -25,6 +25,7 @@ import { formatCycle, toDateStr } from '../delivery/engine';
 import { createAddOnDeliverable } from '../delivery/deliveryActions';
 import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows';
 import AutoGrowTextarea from './AutoGrowTextarea';
+import MobileBottomSheet from './MobileBottomSheet';
 
 function addDaysStr(days) {
   const d = new Date();
@@ -373,133 +374,88 @@ export default function UnifiedCreateWorkModal() {
           document.body
         )}
 
-      {isOpen &&
-        createPortal(
-          <div
-            onClick={() => !saving && setIsOpen(false)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15,23,42,0.52)',
-              backdropFilter: 'blur(4px)',
-              zIndex: 10095,
-              display: 'flex',
-              alignItems: 'flex-end',
-              justifyContent: 'center',
-            }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              onTouchStart={(e) => setTouchStartY(e.touches[0].clientY)}
-              onTouchEnd={(e) => {
-                if (touchStartY !== null) {
-                  const dy = e.changedTouches[0].clientY - touchStartY;
-                  if (dy > 85 && !saving) setIsOpen(false);
-                }
-                setTouchStartY(null);
-              }}
-              style={{
-                width: '100%',
-                maxWidth: '520px',
-                maxHeight: '90dvh',
-                background: '#F2F2F7',
-                borderRadius: '24px 24px 0 0',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                boxShadow: '0 -12px 42px rgba(15,23,42,0.25)',
-                animation: 'mobile-page-in 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              {/* Drag Handle + Header */}
-              <div style={{ background: '#FFFFFF', padding: '8px 16px 12px', borderBottom: '0.5px solid #E2E8F0', flexShrink: 0 }}>
-                <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div>
-                    <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>Give Work</div>
-                    <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B' }}>
-                      Goes straight to your teammate&apos;s My Day &amp; Tasks board
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsOpen(false)}
-                    style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-
-                {/* 2-Mode Switcher: Single Task vs Step-by-Step */}
-                <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F1F5F9', padding: '4px', borderRadius: '12px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setWorkMode('single')}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: '9px',
-                      border: 'none',
-                      background: workMode === 'single' ? '#FFFFFF' : 'transparent',
-                      color: workMode === 'single' ? '#0066CC' : '#64748B',
-                      boxShadow: workMode === 'single' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                      fontSize: '12.5px',
-                      fontWeight: 800,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Zap size={14} /> Single Task (1 Person)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWorkMode('steps');
-                      if (duePreset === 'today') {
-                        setDuePreset('flexible');
-                        setDueDate('');
-                      }
-                      if (!selectedServiceName && orderedServiceOptions.length > 0) {
-                        selectServiceForSteps(orderedServiceOptions[0].name, clientId);
-                      }
-                    }}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: '9px',
-                      border: 'none',
-                      background: workMode === 'steps' ? '#FFFFFF' : 'transparent',
-                      color: workMode === 'steps' ? '#7C3AED' : '#64748B',
-                      boxShadow: workMode === 'steps' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                      fontSize: '12.5px',
-                      fontWeight: 800,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Layers size={14} /> Step-by-Step Service
-                  </button>
-                </div>
+      <MobileBottomSheet
+        open={isOpen}
+        onClose={() => setIsOpen(false)}
+        disabled={saving}
+        maxWidth="520px"
+        maxHeight="90dvh"
+        header={
+          <>
+            <div>
+              <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>Give Work</div>
+              <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B' }}>
+                Goes straight to your teammate&apos;s My Day &amp; Tasks board
               </div>
+            </div>
 
-              {/* Scrollable Form Body */}
-              <form
-                onSubmit={handleSubmit}
+            {/* 2-Mode Switcher: Single Task vs Step-by-Step */}
+            <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F1F5F9', padding: '4px', borderRadius: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setWorkMode('single')}
                 style={{
-                  flex: 1,
-                  minHeight: 0,
-                  overflowY: 'auto',
-                  WebkitOverflowScrolling: 'touch',
-                  padding: '14px 16px calc(32px + env(safe-area-inset-bottom))',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
+                  padding: '8px 10px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  background: workMode === 'single' ? '#FFFFFF' : 'transparent',
+                  color: workMode === 'single' ? '#0066CC' : '#64748B',
+                  boxShadow: workMode === 'single' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  cursor: 'pointer',
                 }}
               >
+                <Zap size={14} /> Single Task (1 Person)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkMode('steps');
+                  if (duePreset === 'today') {
+                    setDuePreset('flexible');
+                    setDueDate('');
+                  }
+                  if (!selectedServiceName && orderedServiceOptions.length > 0) {
+                    selectServiceForSteps(orderedServiceOptions[0].name, clientId);
+                  }
+                }}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  background: workMode === 'steps' ? '#FFFFFF' : 'transparent',
+                  color: workMode === 'steps' ? '#7C3AED' : '#64748B',
+                  boxShadow: workMode === 'steps' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  cursor: 'pointer',
+                }}
+              >
+                <Layers size={14} /> Step-by-Step Service
+              </button>
+            </div>
+          </>
+        }
+      >
+        {/* Scrollable Form Body */}
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            padding: '14px 16px calc(32px + env(safe-area-inset-bottom))',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+          }}
+        >
                 {/* 1. Client Picker */}
                 <div>
                   <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
@@ -1026,11 +982,8 @@ export default function UnifiedCreateWorkModal() {
                     ? `Start ${steps.length}-Step Service Work`
                     : 'Give Work Now'}
                 </button>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+        </form>
+      </MobileBottomSheet>
     </>
   );
 }
