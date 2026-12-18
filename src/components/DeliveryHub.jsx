@@ -13,8 +13,10 @@ import {
   Link2,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -47,13 +49,16 @@ import {
 } from '../delivery/templates';
 import {
   createAddOnDeliverable,
+  deleteDeliverable,
   generateMonthlyCycle,
   loadDeliveryConfig,
   performStageAction,
   reassignDeliverableStage,
   renameDeliverable,
+  rewindDeliverableToStage,
   saveDeliveryConfig,
   skipDeliverable,
+  updateDeliverableStageFields,
 } from '../delivery/deliveryActions';
 
 const WEEKDAYS = [
@@ -1277,7 +1282,37 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                           {st.status === 'done' ? '✅ ' : st.status === 'skipped' ? '⏭️ ' : st.status === 'pending_verify' ? '🛡️ ' : isCurrent ? '🔵 ' : '⚪ '}
                           {st.label}
                         </div>
-                        <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>Due {st.dueDate}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isManager ? (
+                            <input
+                              type="date"
+                              value={st.dueDate || ''}
+                              onChange={(e) => updateDeliverableStageFields(activeModalDeliv, st.key, { dueDate: e.target.value })}
+                              style={{ padding: '3px 6px', borderRadius: '7px', border: '1px solid #E2E8F0', fontSize: '11px', fontWeight: 600, color: '#475569' }}
+                            />
+                          ) : (
+                            <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>Due {st.dueDate}</span>
+                          )}
+                          {isManager && (st.status === 'done' || st.status === 'skipped' || activeModalDeliv.status === 'published' || activeModalDeliv.status === 'skipped') && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await rewindDeliverableToStage({
+                                  deliverable: activeModalDeliv,
+                                  targetStageKey: st.key,
+                                  reason: notesInput || `Returned to "${st.label}" for revision`,
+                                  byUid: currentUser?.uid,
+                                  byName: userData?.name || 'Admin',
+                                  sendNotification,
+                                });
+                                showToast(`Returned to "${st.label}" — team notified`);
+                              }}
+                              style={{ padding: '4px 8px', borderRadius: '7px', border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', fontSize: '11px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                            >
+                              <RotateCcw size={11} /> Return
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Owner Reassign (Admin/Manager) */}
@@ -1435,19 +1470,56 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                 );
               })()}
 
-              {/* Skip whole deliverable (Admin) */}
-              {isManager && activeModalDeliv.status !== 'published' && activeModalDeliv.status !== 'skipped' && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await skipDeliverable(activeModalDeliv, notesInput || 'Skipped by Admin');
-                    setActiveModalDeliv(null);
-                    showToast('Deliverable skipped for this month');
-                  }}
-                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Skip Entire Deliverable This Month
-                </button>
+              {/* Admin Controls: Redo from Stage 1, Skip, or Delete Deliverable */}
+              {isManager && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: '1px solid #F1F5F9', paddingTop: '12px' }}>
+                  {(activeModalDeliv.status === 'published' || activeModalDeliv.status === 'skipped' || (activeModalDeliv.stages || []).some((s) => s.status === 'done' || s.status === 'skipped')) && activeModalDeliv.stages?.[0] && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await rewindDeliverableToStage({
+                          deliverable: activeModalDeliv,
+                          targetStageKey: activeModalDeliv.stages[0].key,
+                          reason: notesInput || 'Redo from Stage 1 requested by Admin',
+                          byUid: currentUser?.uid,
+                          byName: userData?.name || 'Admin',
+                          sendNotification,
+                        });
+                        showToast('Returned to Stage 1 (Redo from start)');
+                      }}
+                      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #FDE68A', background: '#FFFBEB', color: '#B45309', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', cursor: 'pointer' }}
+                    >
+                      <RotateCcw size={14} /> Redo From First Stage
+                    </button>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    {activeModalDeliv.status !== 'published' && activeModalDeliv.status !== 'skipped' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await skipDeliverable(activeModalDeliv, notesInput || 'Skipped by Admin');
+                          setActiveModalDeliv(null);
+                          showToast('Deliverable skipped for this month');
+                        }}
+                        style={{ flex: 1, padding: '10px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', color: '#475569', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Skip This Month
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteDeliverable(activeModalDeliv);
+                        setActiveModalDeliv(null);
+                        showToast('Deliverable deleted');
+                      }}
+                      style={{ flex: 1, padding: '10px', borderRadius: '10px', border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                    >
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>

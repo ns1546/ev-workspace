@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -17,6 +18,7 @@ import {
   computeRisk,
   makeStageTaskId,
   replanAfterDelay,
+  rewindToStage,
   toDateStr,
 } from './engine';
 import { DEFAULT_OFF_CONFIG, getTemplateById, inferTemplateId, normalizeWorkUrl } from './templates';
@@ -375,6 +377,89 @@ export async function renameDeliverable(deliverable, newTitle) {
   const updated = { ...deliverable, title: clean, updatedAt: now };
   await syncActiveStageTask(updated);
   return updated;
+}
+
+/**
+ * Rewind/return a deliverable (even if already published/done) to ANY stage
+ * and re-sync the active stage task back to My Day & EvoBoard.
+ */
+export async function rewindDeliverableToStage({
+  deliverable,
+  targetStageKey,
+  reason = '',
+  byUid = null,
+  byName = 'Admin',
+  sendNotification,
+}) {
+  const updated = rewindToStage(deliverable, targetStageKey, {
+    reason: reason || 'Returned for revision',
+    byUid,
+    byName,
+    now: Date.now(),
+  });
+  updated.risk = computeRisk(updated, new Date());
+
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages: updated.stages,
+    currentStage: updated.currentStage,
+    status: updated.status,
+    risk: updated.risk,
+    publishedAt: null,
+    skipReason: '',
+    reopenLog: updated.reopenLog || [],
+    updatedAt: updated.updatedAt,
+  });
+
+  await syncActiveStageTask(updated);
+
+  const stageObj = (updated.stages || []).find((s) => s.key === targetStageKey);
+  if (sendNotification && stageObj?.ownerId) {
+    sendNotification({
+      title: `Returned for Redo: ${deliverable.clientName}`,
+      body: `${deliverable.title} returned to "${stageObj.label}": ${reason || 'Revision needed'}.`,
+      module: 'evoboard',
+      targetUid: stageObj.ownerId,
+      type: 'warning',
+    });
+  }
+  return updated;
+}
+
+/**
+ * Edit a specific stage's dueDate or label (Admin/Manager) and sync to EvoBoard/MyDay.
+ */
+export async function updateDeliverableStageFields(deliverable, stageKey, patch) {
+  const now = Date.now();
+  const stages = (deliverable.stages || []).map((st) =>
+    st.key === stageKey ? { ...st, ...patch } : st
+  );
+  const lastDue = stages[stages.length - 1]?.dueDate || deliverable.publishDate;
+  const updated = { ...deliverable, stages, publishDate: lastDue, updatedAt: now };
+  updated.risk = computeRisk(updated, new Date());
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages,
+    publishDate: lastDue,
+    risk: updated.risk,
+    updatedAt: now,
+  });
+  await syncActiveStageTask(updated);
+  return updated;
+}
+
+/**
+ * Permanently delete a deliverable and clean up any linked stage tasks.
+ */
+export async function deleteDeliverable(deliverable) {
+  if (!deliverable?.id) return;
+  for (const st of deliverable.stages || []) {
+    const tid = makeStageTaskId(deliverable.id, st.key);
+    try {
+      await deleteDoc(doc(db, 'tasks', tid));
+    } catch {
+      // task may not exist
+    }
+  }
+  await deleteDoc(doc(db, 'deliverables', deliverable.id));
 }
 
 /**

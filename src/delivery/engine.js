@@ -319,6 +319,49 @@ export function advanceStageState(deliverable, stageKey, action, meta = {}) {
 }
 
 /**
+ * Rewind/return a deliverable (even if already published or skipped) to ANY stage
+ * (e.g. Stage 1 to redo from scratch, or a specific stage like Editing after client feedback).
+ */
+export function rewindToStage(deliverable, targetStageKey, meta = {}) {
+  const now = meta.now || Date.now();
+  const stages = (deliverable.stages || []).map((st) => ({ ...st }));
+  const targetIdx = stages.findIndex((s) => s.key === targetStageKey);
+  if (targetIdx === -1) return deliverable;
+
+  for (let i = targetIdx; i < stages.length; i++) {
+    stages[i].status = i === targetIdx ? 'active' : 'pending';
+    stages[i].doneAt = null;
+    stages[i].verifiedBy = null;
+    stages[i].verifiedAt = null;
+    if (i === targetIdx) {
+      stages[i].reviewFeedback = meta.reason || 'Returned to this stage for revision';
+    }
+  }
+
+  const reopenEntry = {
+    fromStatus: deliverable.status || 'in_production',
+    fromStage: deliverable.currentStage || null,
+    targetStageKey,
+    targetStageLabel: stages[targetIdx].label,
+    reason: String(meta.reason || 'Returned for revision').trim(),
+    byUid: meta.byUid || null,
+    byName: meta.byName || 'Admin',
+    at: now,
+  };
+
+  return {
+    ...deliverable,
+    stages,
+    currentStage: targetStageKey,
+    status: 'in_production',
+    publishedAt: null,
+    skipReason: '',
+    reopenLog: [...(deliverable.reopenLog || []), reopenEntry],
+    updatedAt: now,
+  };
+}
+
+/**
  * Compute live risk for a single deliverable:
  * 'done' | 'late' | 'at_risk' | 'on_track'
  */

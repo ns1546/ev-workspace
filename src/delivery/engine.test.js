@@ -9,6 +9,7 @@ import {
   makeDeliverableId,
   buildCycleDeliverables,
   advanceStageState,
+  rewindToStage,
   computeRisk,
   computePace,
   replanAfterDelay,
@@ -191,5 +192,30 @@ describe('Delivery Engine', () => {
     expect(summary.totalDelays).toBe(3);
     expect(summary.totalShiftDays).toBe(6);
     expect(summary.breakdown[0]).toEqual({ category: 'Team member busy', count: 2, percent: 67 });
+  });
+
+  it('rewinds a published deliverable back to any stage or stage 1 cleanly', () => {
+    const [deliv] = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Salon' },
+      service: { id: 's1', name: 'Graphic Post', quantity: 1 },
+      cycle: '2026-12',
+    });
+    // Complete all stages -> published
+    let cur = deliv;
+    for (const st of deliv.stages) {
+      cur = advanceStageState(cur, st.key, 'done');
+    }
+    expect(cur.status).toBe('published');
+
+    // Return to 'design' (stage index 1)
+    const rewound = rewindToStage(cur, 'design', { reason: 'Client wants new color', byName: 'Admin' });
+    expect(rewound.status).toBe('in_production');
+    expect(rewound.currentStage).toBe('design');
+    expect(rewound.stages[0].status).toBe('done');
+    expect(rewound.stages[1].status).toBe('active');
+    expect(rewound.stages[2].status).toBe('pending');
+    expect(rewound.stages[3].status).toBe('pending');
+    expect(rewound.reopenLog).toHaveLength(1);
+    expect(rewound.reopenLog[0].reason).toBe('Client wants new color');
   });
 });

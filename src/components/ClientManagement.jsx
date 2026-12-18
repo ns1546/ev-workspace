@@ -14,6 +14,7 @@ import { formatCycle } from '../delivery/engine';
 import { DEFAULT_PIPELINE_TEMPLATES, getTemplateById, inferTemplateId } from '../delivery/templates';
 import { generateMonthlyCycle } from '../delivery/deliveryActions';
 import DeliveryHub from './DeliveryHub';
+import ClientAllTasksPanel from '../delivery/ClientAllTasksPanel';
 
 const defaultClientForm = { name: '', email: '', phone: '', website: '', details: '', durationMonths: 1, startDate: '', customFields: [] };
 const defaultPackageForm = { name: '', details: '', services: [{ name: '', quantity: 1, prioritySeq: 1 }], workflows: [{ taskName: '' }] };
@@ -634,12 +635,13 @@ const ClientManagement = () => {
             </div>
           </div>
 
-          {/* Client Detail 3-Tab Switcher: Services | Monthly Work | Roadmap */}
+          {/* Client Detail 4-Tab Switcher: Services | Monthly | All Tasks | Roadmap */}
           <div style={{ padding: '8px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}>
             <div className="evo-seg-bar" style={{ margin: 0 }}>
               {[
                 { key: 'overview', label: 'Services' },
-                { key: 'monthly', label: 'Monthly Work' },
+                { key: 'monthly', label: 'Monthly' },
+                { key: 'tasks', label: 'All Tasks' },
                 { key: 'roadmap', label: 'Roadmap' },
               ].map((t) => (
                 <button
@@ -647,6 +649,7 @@ const ClientManagement = () => {
                   type="button"
                   className={`evo-seg-btn ${clientDetailTab === t.key ? 'active' : ''}`}
                   onClick={() => setClientDetailTab(t.key)}
+                  style={{ fontSize: '12px', padding: '7px 4px' }}
                 >
                   {t.label}
                 </button>
@@ -657,6 +660,10 @@ const ClientManagement = () => {
           {clientDetailTab === 'monthly' ? (
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
               <DeliveryHub embedded initialTab="today" lockedClientId={activeClient.id} />
+            </div>
+          ) : clientDetailTab === 'tasks' ? (
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
+              <ClientAllTasksPanel client={activeClient} users={teamUsers} />
             </div>
           ) : clientDetailTab === 'roadmap' ? (
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
