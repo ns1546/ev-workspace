@@ -1429,33 +1429,6 @@ const EvoBoard = () => {
           </>, document.body
         )}
 
-        {/* ── Floating "+ Give Work" Thumb Button ─────────── */}
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))}
-          style={{
-            position: 'fixed',
-            right: '14px',
-            bottom: 'calc(76px + env(safe-area-inset-bottom))',
-            height: '44px',
-            padding: '0 16px',
-            borderRadius: '999px',
-            border: 'none',
-            background: 'linear-gradient(135deg, #0066CC, #0052A3)',
-            color: '#FFFFFF',
-            fontSize: '13.5px',
-            fontWeight: 800,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: '0 8px 22px rgba(0,102,204,0.34)',
-            zIndex: 850,
-            cursor: 'pointer',
-          }}
-        >
-          <Plus size={17} /> Give Work
-        </button>
-
         {/* ── Task Detail Bottom Sheet ────────────── */}
         {mobileDetail && createPortal(
           <>
