@@ -26,6 +26,7 @@ import { useNotifications } from '../contexts/NotificationContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import MobileBottomSheet from './MobileBottomSheet';
+import HangingActionMenu from './ui/HangingActionMenu';
 import { canEditPage, isUserAdmin } from '../utils/permissions';
 import {
   computePace,
@@ -558,43 +559,95 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
               </div>
 
               {canViewAllClients && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  {isAdmin && (
+                isMobile ? (
+                  <HangingActionMenu
+                    direction="down"
+                    align="right"
+                    size="sm"
+                    accent="#0066CC"
+                    triggerLabel="Actions"
+                    triggerIcon={<Sparkles size={14} />}
+                    ariaLabel="Monthly delivery actions"
+                    items={[
+                      {
+                        id: 'give-work',
+                        label: 'Give Work',
+                        icon: <Plus size={16} />,
+                        color: '#0066CC',
+                        onClick: () => {
+                          window.dispatchEvent(
+                            new CustomEvent('open-give-work', {
+                              detail: {
+                                mode: 'steps',
+                                clientId: lockedClientId || clients.find((c) => c.status !== 'Closed')?.id || '',
+                              },
+                            })
+                          );
+                        },
+                      },
+                      {
+                        id: 'add-on',
+                        label: 'Add Extra Service',
+                        icon: <Layers size={16} />,
+                        color: '#7C3AED',
+                        onClick: () => setAddOnOpen(true),
+                      },
+                      {
+                        id: 'sync',
+                        label: syncing ? 'Syncing…' : 'Sync Month',
+                        icon: <RefreshCw size={15} className={syncing ? 'spin' : ''} />,
+                        color: '#0EA5E9',
+                        disabled: syncing,
+                        onClick: handleSyncCycle,
+                      },
+                      isAdmin && {
+                        id: 'off-days',
+                        label: 'Agency Off-Days',
+                        icon: <Calendar size={15} />,
+                        color: '#F59E0B',
+                        onClick: () => setOffDayOpen(true),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setOffDayOpen(true)}
+                        title="Off-Days"
+                        style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#334155', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                      >
+                        <Calendar size={12} /> Off
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setOffDayOpen(true)}
-                      title="Off-Days"
-                      style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#334155', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                      onClick={handleSyncCycle}
+                      disabled={syncing}
+                      title="Sync Month"
+                      style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
                     >
-                      <Calendar size={12} /> Off
+                      <RefreshCw size={12} className={syncing ? 'spin' : ''} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSyncCycle}
-                    disabled={syncing}
-                    title="Sync Month"
-                    style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
-                  >
-                    <RefreshCw size={12} className={syncing ? 'spin' : ''} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.dispatchEvent(
-                        new CustomEvent('open-give-work', {
-                          detail: {
-                            mode: 'steps',
-                            clientId: lockedClientId || clients.find((c) => c.status !== 'Closed')?.id || '',
-                          },
-                        })
-                      );
-                    }}
-                    style={{ height: 28, padding: '0 9px', borderRadius: 8, border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
-                  >
-                    <Plus size={13} /> Give Work
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.dispatchEvent(
+                          new CustomEvent('open-give-work', {
+                            detail: {
+                              mode: 'steps',
+                              clientId: lockedClientId || clients.find((c) => c.status !== 'Closed')?.id || '',
+                            },
+                          })
+                        );
+                      }}
+                      style={{ height: 28, padding: '0 9px', borderRadius: 8, border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                    >
+                      <Plus size={13} /> Give Work
+                    </button>
+                  </div>
+                )
               )}
             </div>
           )}

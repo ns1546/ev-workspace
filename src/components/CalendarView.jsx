@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Plus, CheckCircle, Calendar as CalendarIcon,
 import { useIsMobile } from '../hooks/useIsMobile';
 import MobileExpandableText from './MobileExpandableText';
 import MobileBottomSheet from './MobileBottomSheet';
+import HangingActionMenu from './ui/HangingActionMenu';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
 
@@ -302,7 +303,7 @@ const CalendarView = () => {
     return (
       <div className="mob-page" style={{ backgroundColor: '#F2F2F7', height: '100%', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '104px' }}>
 
-        {/* Compact Segmented Control + Today + Add (no double header) */}
+        {/* Compact Segmented Control + Signature Hanging Action Menu */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px 10px' }}>
           <div className="evo-seg-bar" style={{ flex: 1, margin: 0 }}>
             <button type="button" className={`evo-seg-btn ${viewMode === 'deadlines' ? 'active' : ''}`} onClick={() => setViewMode('deadlines')}>
@@ -312,23 +313,37 @@ const CalendarView = () => {
               Events
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setCurrentDate(new Date())}
-            style={{ padding: '0 12px', minHeight: 38, borderRadius: 11, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
-          >
-            Today
-          </button>
-          {(isAdmin || viewMode === 'team_events') && (
-            <button
-              type="button"
-              onClick={() => openCreateForDate(selectedDayItems?.dateStr || todayNow.toISOString().split('T')[0])}
-              style={{ width: 38, height: 38, borderRadius: 11, border: 'none', background: '#0066CC', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
-              aria-label="Add to Calendar"
-            >
-              <Plus size={20} />
-            </button>
-          )}
+          <HangingActionMenu
+            direction="down"
+            align="right"
+            size="md"
+            accent="#0066CC"
+            triggerIcon={<Plus size={18} strokeWidth={2.5} />}
+            ariaLabel="Calendar actions"
+            items={[
+              (isAdmin || viewMode === 'team_events') && {
+                id: 'new-item',
+                label: viewMode === 'deadlines' ? 'New Task' : 'New Event',
+                icon: <Plus size={17} />,
+                color: '#0066CC',
+                onClick: () => openCreateForDate(selectedDayItems?.dateStr || todayNow.toISOString().split('T')[0]),
+              },
+              {
+                id: 'quick-work',
+                label: 'Give Work',
+                icon: <CalendarIcon size={16} />,
+                color: '#7C3AED',
+                onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })),
+              },
+              {
+                id: 'today',
+                label: 'Jump to Today',
+                icon: <Clock size={16} />,
+                color: '#10B981',
+                onClick: () => setCurrentDate(new Date()),
+              },
+            ]}
+          />
         </div>
 
         {/* Month Selector */}

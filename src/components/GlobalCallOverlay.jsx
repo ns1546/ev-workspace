@@ -120,9 +120,15 @@ const GlobalCallOverlay = () => {
   const handleAccept = () => {
     // Open the meeting link OR start native call
     if (activeCall.roomId) {
-      window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', { detail: { roomId: activeCall.roomId, type: activeCall.type } }));
+      window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', {
+        detail: { roomId: activeCall.roomId, type: activeCall.type === 'audio' ? 'audio' : 'video' }
+      }));
     } else if (activeCall.link) {
-      window.open(activeCall.link, '_blank');
+      if (window.EvoriseNative?.openExternalUrl) {
+        window.EvoriseNative.openExternalUrl(activeCall.link);
+      } else {
+        window.open(activeCall.link, '_blank', 'noopener,noreferrer');
+      }
     }
     // Locally dismiss the ringing overlay
     markNativeAlertAcknowledged(`call_${activeCall.id}`);

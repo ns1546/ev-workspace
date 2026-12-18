@@ -150,11 +150,54 @@ const App = () => {
   const [activeWebRTCCall, setActiveWebRTCCall] = useState(null); // { roomId, type }
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [isTasksMenuOpen, setIsTasksMenuOpen] = useState(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const { currentUser, userData, logout, systemLocked, lockSystem, unlockSystem, permissionDenied, forceUnlock, isUnlocking } = useAuth();
   const { unreadCount, badges, setIsDrawerOpen, markModuleAsRead } = useNotifications();
   const { settings } = useSettings();
   const isMobile = useIsMobile();
   const navLongPress = useLongPressManager({ delay: 380 });
+
+  // Detect Android/iOS soft keyboard opening so the bottom nav auto-hides cleanly (never stuck above keyboard!)
+  React.useEffect(() => {
+    if (!isMobile) { setIsKeyboardOpen(false); return; }
+    let baseHeight = window.innerHeight;
+    const checkViewport = () => {
+      const vh = window.visualViewport?.height || window.innerHeight;
+      if (vh > baseHeight) baseHeight = vh;
+      const activeTag = document.activeElement?.tagName;
+      const isTextFocused = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      setIsKeyboardOpen(isTextFocused && (baseHeight - vh > 120 || activeMenu === 'whatsapp'));
+    };
+    const onFocusIn = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (activeMenu === 'whatsapp') setIsKeyboardOpen(true);
+        setTimeout(checkViewport, 120);
+      }
+    };
+    const onFocusOut = () => {
+      setTimeout(() => {
+        const tag = document.activeElement?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') setIsKeyboardOpen(false);
+      }, 120);
+    };
+    window.visualViewport?.addEventListener('resize', checkViewport);
+    window.addEventListener('resize', checkViewport);
+    window.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focusout', onFocusOut);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', checkViewport);
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focusout', onFocusOut);
+    };
+  }, [isMobile, activeMenu]);
+
+  React.useEffect(() => {
+    const onNavBack = () => setActiveMenu('dashboard');
+    window.addEventListener('evorise-nav-back', onNavBack);
+    return () => window.removeEventListener('evorise-nav-back', onNavBack);
+  }, []);
 
   React.useEffect(() => {
     const handleIncomingReminder = (e) => {
@@ -758,9 +801,9 @@ const App = () => {
       )}
 
       {/* ══════════════════════════════════════════════
-           MOBILE BOTTOM NAVIGATION BAR (NATIVE STYLE)
+           MOBILE BOTTOM NAVIGATION BAR (NATIVE STYLE — auto-hides when keyboard opens)
           ══════════════════════════════════════════════ */}
-      {isMobile && (
+      {isMobile && !isKeyboardOpen && (
         <nav className="mobile-bottom-nav" role="navigation" aria-label="Main navigation">
           {/* Home (Long-press -> Nova 3D AI) */}
           <button

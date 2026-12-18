@@ -17,7 +17,7 @@ import {
   setDoc, deleteDoc, getDocs, updateDoc
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, Monitor } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, PhoneOff, Monitor, RefreshCw } from 'lucide-react';
 
 const ICE = {
   iceServers: [
@@ -40,6 +40,8 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
   const [callEnded,     setCallEnded]     = useState(false);
   const [amHost,        setAmHost]        = useState(false);
   const [status,        setStatus]        = useState('Connecting...');
+  const [mediaNotice,   setMediaNotice]   = useState('');
+  const [facingMode,    setFacingMode]    = useState('user');
 
   const localStreamRef  = useRef(null);
   const screenStreamRef = useRef(null);
@@ -157,8 +159,8 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
     mountedRef.current = true;
 
     const run = async () => {
-      // ── Step 1: Get media ──────────────────────────────────────────────────
-      let stream;
+      // ── Step 1: Get media (with graceful audio-only fallback if camera fails) ──
+      let stream = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -167,16 +169,34 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
             : false,
         });
       } catch (e) {
-        console.error('[WebRTC] getUserMedia failed:', e.name, e.message);
-        alert(`Microphone/Camera error: ${e.message}\n\nPlease allow access in your browser and try again.`);
-        onLeave();
-        return;
+        console.warn('[WebRTC] primary getUserMedia failed:', e.name, e.message);
+        if (callType === 'video') {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            if (mountedRef.current) {
+              setIsVideoOff(true);
+              setMediaNotice('Camera unavailable — joined with Audio only');
+            }
+          } catch (audioErr) {
+            console.warn('[WebRTC] audio fallback failed:', audioErr.name, audioErr.message);
+            if (mountedRef.current) {
+              setIsMuted(true);
+              setIsVideoOff(true);
+              setMediaNotice('Mic/Camera permission needed — joined in listen-only mode');
+            }
+          }
+        } else {
+          if (mountedRef.current) {
+            setIsMuted(true);
+            setMediaNotice('Mic permission needed — joined in listen-only mode');
+          }
+        }
       }
 
-      if (!mountedRef.current) { stream.getTracks().forEach(t => t.stop()); return; }
+      if (!mountedRef.current) { stream?.getTracks().forEach(t => t.stop()); return; }
 
       localStreamRef.current = stream;
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      if (localVideoRef.current && stream) localVideoRef.current.srcObject = stream;
       setStatus('Joining room...');
 
       // ── Step 2: Register in room ───────────────────────────────────────────
@@ -296,6 +316,36 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
     setIsVideoOff(v => !v);
   }
 
+  async function flipCamera() {
+    if (callType !== 'video') return;
+    const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: nextMode },
+        audio: false,
+      });
+      const newTrack = newStream.getVideoTracks()[0];
+      if (!newTrack) return;
+      const oldTrack = localStreamRef.current?.getVideoTracks()[0];
+      if (oldTrack) {
+        oldTrack.stop();
+        localStreamRef.current.removeTrack(oldTrack);
+      }
+      localStreamRef.current?.addTrack(newTrack);
+      Object.values(peersRef.current).forEach(pc => {
+        const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+        sender?.replaceTrack(newTrack);
+      });
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+      setFacingMode(nextMode);
+      setIsVideoOff(false);
+    } catch (err) {
+      console.warn('[WebRTC] flipCamera failed:', err);
+    }
+  }
+
   async function toggleScreenShare() {
     if (isScreenShare) {
       screenStreamRef.current?.getTracks().forEach(t => t.stop());
@@ -370,31 +420,34 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
 
       {/* Header */}
       <div style={{
-        padding:'14px 24px', display:'flex', justifyContent:'space-between', alignItems:'center',
-        background:'rgba(0,0,0,0.5)', backdropFilter:'blur(16px)',
-        borderBottom:'1px solid rgba(255,255,255,0.06)', flexShrink:0,
+        padding:'calc(12px + env(safe-area-inset-top, 0px)) 16px 12px', display:'flex', justifyContent:'space-between', alignItems:'center',
+        background:'rgba(0,0,0,0.55)', backdropFilter:'blur(16px)',
+        borderBottom:'1px solid rgba(255,255,255,0.08)', flexShrink:0, gap: 8,
       }}>
-        <div style={{display:'flex',alignItems:'center',gap:12}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,minWidth:0}}>
           <div style={{
             width:8,height:8,borderRadius:'50%',background:'#10b981',
-            boxShadow:'0 0 0 3px rgba(16,185,129,0.25)',
+            boxShadow:'0 0 0 3px rgba(16,185,129,0.25)', flexShrink: 0,
             animation:'pulse 2s ease-in-out infinite'
           }}/>
-          <span style={{color:'white',fontWeight:600,fontSize:17}}>
-            Evorise {callType==='video'?'Video':'Audio'} Call
+          <span style={{color:'white',fontWeight:700,fontSize:15,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
+            Evorise {callType==='video'?'Video':'Voice'} Room
           </span>
           <span style={{
-            background:'rgba(255,255,255,0.08)',padding:'2px 10px',
-            borderRadius:20,color:'#94a3b8',fontSize:12,
+            background:'rgba(255,255,255,0.1)',padding:'2px 9px',
+            borderRadius:20,color:'#cbd5e1',fontSize:11.5,fontWeight:600,flexShrink:0
           }}>
-            {partCount} participant{partCount!==1?'s':''}
+            {Math.max(1, partCount)} live
           </span>
         </div>
-        <div style={{display:'flex',alignItems:'center',gap:12}}>
-          <span style={{color:'#475569',fontSize:12}}>{status}</span>
-          <span style={{color:'#10b981',fontSize:12,fontWeight:500}}>🔒 Encrypted</span>
-        </div>
+        <span style={{color:'#94a3b8',fontSize:11.5,fontWeight:600,flexShrink:0}}>{status}</span>
       </div>
+
+      {mediaNotice && (
+        <div style={{ background: 'rgba(245,158,11,0.18)', borderBottom: '1px solid rgba(245,158,11,0.35)', color: '#FDE68A', padding: '8px 14px', fontSize: 12, fontWeight: 600, textAlign: 'center', flexShrink: 0 }}>
+          {mediaNotice}
+        </div>
+      )}
 
       {/* Video Grid */}
       <div style={{
@@ -443,31 +496,36 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
 
       {/* Controls */}
       <div style={{
-        padding:'18px 0 26px', display:'flex', justifyContent:'center',
-        alignItems:'flex-end', gap:18, flexShrink:0,
-        background:'linear-gradient(to top,rgba(0,0,0,0.85) 0%,transparent 100%)'
+        padding:'16px 12px calc(22px + env(safe-area-inset-bottom, 0px))', display:'flex', justifyContent:'center',
+        alignItems:'flex-end', gap:14, flexShrink:0,
+        background:'linear-gradient(to top,rgba(0,0,0,0.88) 0%,transparent 100%)'
       }}>
         <CtrlBtn onClick={toggleMute} active={isMuted} label={isMuted?'Unmute':'Mute'}>
           {isMuted?<MicOff size={20}/>:<Mic size={20}/>}
         </CtrlBtn>
 
         {callType==='video' && <>
-          <CtrlBtn onClick={toggleVideo} active={isVideoOff} label={isVideoOff?'Start Cam':'Stop Cam'}>
+          <CtrlBtn onClick={toggleVideo} active={isVideoOff} label={isVideoOff?'Cam On':'Cam Off'}>
             {isVideoOff?<VideoOff size={20}/>:<Video size={20}/>}
           </CtrlBtn>
-          <CtrlBtn onClick={toggleScreenShare} active={isScreenShare} activeColor="#3b82f6" label={isScreenShare?'Stop Share':'Share Screen'}>
-            <Monitor size={20}/>
+          <CtrlBtn onClick={flipCamera} active={false} label="Flip">
+            <RefreshCw size={19}/>
           </CtrlBtn>
+          {typeof navigator !== 'undefined' && navigator.mediaDevices?.getDisplayMedia && (
+            <CtrlBtn onClick={toggleScreenShare} active={isScreenShare} activeColor="#3b82f6" label={isScreenShare?'Stop':'Share'}>
+              <Monitor size={20}/>
+            </CtrlBtn>
+          )}
         </>}
 
         <button onClick={handleLeave} style={{
-          display:'flex',alignItems:'center',gap:10,
-          padding:'0 28px',height:56,borderRadius:30,border:'none',
+          display:'flex',alignItems:'center',gap:8,
+          padding:'0 22px',height:52,borderRadius:30,border:'none',
           background:'linear-gradient(135deg,#ef4444,#b91c1c)',
-          color:'white',fontWeight:700,fontSize:15,cursor:'pointer',
+          color:'white',fontWeight:700,fontSize:14,cursor:'pointer',
           boxShadow:'0 4px 20px rgba(239,68,68,0.4)',
         }}>
-          <PhoneOff size={20}/> {amHost?'End Call':'Leave Call'}
+          <PhoneOff size={19}/> {amHost?'End':'Leave'}
         </button>
       </div>
     </div>
@@ -479,13 +537,13 @@ function tileStyle(isFullScreen, hidden) {
   return {
     position: isFullScreen ? 'absolute' : 'relative',
     inset: isFullScreen ? 0 : 'auto',
-    width:  isFullScreen ? '100%' : 360,
-    height: isFullScreen ? '100%' : 270,
-    background: '#1e293b', borderRadius: isFullScreen ? 0 : 16,
+    width:  isFullScreen ? '100%' : 'min(100%, 360px)',
+    height: isFullScreen ? '100%' : 240,
+    background: '#1e293b', borderRadius: isFullScreen ? 0 : 18,
     overflow: 'hidden', boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
     zIndex: isFullScreen ? 8 : 1, cursor: 'pointer',
     display: hidden ? 'none' : 'block',
-    border: '1px solid rgba(255,255,255,0.07)',
+    border: '1px solid rgba(255,255,255,0.09)',
   };
 }
 

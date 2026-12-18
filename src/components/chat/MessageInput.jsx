@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Smile, Paperclip, Mic, Send, X, Image as ImageIcon, FileText, Camera, Music, MapPin, User, File } from 'lucide-react';
+import { Smile, Paperclip, Mic, Send, X, Image as ImageIcon, FileText, Camera, Music, MapPin, User, File, Plus } from 'lucide-react';
+import HangingActionMenu from '../ui/HangingActionMenu';
 
 const QUICK_EMOJIS = ['😀','😂','😍','🥺','😭','🤣','❤️','😊','😒','🙏','💀','😩','😤','😔','🤔','😑','😢','🤗','😏','😌','🥴','🤭','😅','🥰','😳','🙄','😪','😁','😬','🤩'];
 
@@ -10,7 +11,8 @@ const getSenderColor = (id = '') => {
   return SENDER_COLORS[Math.abs(h) % SENDER_COLORS.length];
 };
 
-const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => {
+const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping, variant = 'dark', onFocusChange }) => {
+  const isModern = variant === 'modern';
   const [value, setValue] = useState('');
   const [showEmoji, setShowEmoji] = useState(false);
   const [showAttach, setShowAttach] = useState(false);
@@ -136,7 +138,7 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
   };
 
   return (
-    <div style={{ background: '#202c33', flexShrink: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ background: isModern ? 'var(--evo-surface, #FFFFFF)' : '#202c33', flexShrink: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
 
       {/* Hidden File Inputs */}
       <input ref={photoInputRef} type="file" accept="image/*,video/*" style={{ display: 'none' }} onChange={e => handleFileSelected(e, 'media')} />
@@ -146,11 +148,11 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
 
       {/* Emoji picker */}
       {showEmoji && (
-        <div style={{ padding: '12px 16px', background: '#1f2c34', borderTop: '1px solid #2a3942', display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '150px', overflowY: 'auto' }}>
+        <div style={{ padding: '10px 14px', background: isModern ? 'var(--evo-surface-2, #F8FAFC)' : '#1f2c34', borderTop: isModern ? '1px solid var(--evo-border, rgba(15,23,42,0.08))' : '1px solid #2a3942', display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '150px', overflowY: 'auto' }}>
           {QUICK_EMOJIS.map(e => (
             <button key={e} type="button" onClick={(e2) => { e2.preventDefault(); appendEmoji(e); }}
-              style={{ fontSize: '22px', cursor: 'pointer', background: 'transparent', border: 'none', borderRadius: '4px', padding: '4px', lineHeight: 1, transition: 'background 0.1s' }}
-              onMouseOver={e2 => e2.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+              style={{ fontSize: '22px', cursor: 'pointer', background: 'transparent', border: 'none', borderRadius: '6px', padding: '4px', lineHeight: 1, transition: 'background 0.1s' }}
+              onMouseOver={e2 => e2.currentTarget.style.background = 'rgba(0,102,204,0.1)'}
               onMouseOut={e2 => e2.currentTarget.style.background = 'transparent'}
             >{e}</button>
           ))}
@@ -159,7 +161,7 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
 
       {/* Mention picker */}
       {showMention && team && (
-        <div style={{ position: 'absolute', bottom: '66px', left: '16px', background: '#233138', borderRadius: '8px', padding: '8px 0', minWidth: '200px', maxHeight: '200px', overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.4)', zIndex: 101, border: '1px solid #2a3942' }}>
+        <div style={{ position: 'absolute', bottom: '66px', left: '16px', background: isModern ? 'var(--evo-surface, #FFFFFF)' : '#233138', borderRadius: '14px', padding: '8px 0', minWidth: '200px', maxHeight: '200px', overflowY: 'auto', boxShadow: '0 10px 28px rgba(15,23,42,0.22)', zIndex: 101, border: isModern ? '1px solid var(--evo-border, rgba(15,23,42,0.08))' : '1px solid #2a3942' }}>
           {team.filter(t => t.name.toLowerCase().includes(mentionFilter)).length === 0 ? (
             <div style={{ padding: '8px 16px', color: '#8696a0', fontSize: '14px' }}>No matches found</div>
           ) : (
@@ -173,11 +175,9 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
                   setShowMention(false);
                   textareaRef.current?.focus();
                 }}
-                style={{ padding: '8px 16px', color: '#e9edef', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px' }}
-                onMouseOver={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                onMouseOut={e => e.currentTarget.style.background = 'transparent'}
+                style={{ padding: '8px 16px', color: isModern ? 'var(--evo-text, #0F172A)' : '#e9edef', fontSize: '14px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '12px' }}
               >
-                <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#6b7c85', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 'bold' }}>
+                <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#0066CC', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 'bold' }}>
                   {t.name.charAt(0).toUpperCase()}
                 </div>
                 {t.name}
@@ -187,8 +187,8 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
         </div>
       )}
 
-      {/* Attachment menu popup */}
-      {showAttach && (
+      {/* Desktop Attachment menu popup (mobile uses animated vertical HangingActionMenu) */}
+      {!isModern && showAttach && (
         <div
           onClick={e => e.stopPropagation()}
           style={{ position: 'absolute', bottom: '66px', left: '60px', background: '#233138', borderRadius: '16px', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '4px', boxShadow: '0 8px 24px rgba(0,0,0,0.4)', zIndex: 100, border: '1px solid #2a3942' }}
@@ -275,37 +275,110 @@ const MessageInput = ({ onSend, replyingTo, onCancelReply, team, onTyping }) => 
       )}
 
       {/* Main input row */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', padding: '10px 16px', gap: '12px' }}>
-        <div style={{ display: 'flex', gap: '16px', paddingBottom: '10px', alignItems: 'center' }}>
-          <button onClick={e => { e.stopPropagation(); setShowEmoji(!showEmoji); setShowAttach(false); }}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }} title="Emoji">
-            <Smile size={28} color={showEmoji ? '#00a884' : '#aebac1'} />
-          </button>
-          <button onClick={e => { e.stopPropagation(); setShowAttach(!showAttach); setShowEmoji(false); }}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', transform: showAttach ? 'rotate(45deg)' : 'none', transition: 'transform 0.2s' }} title="Attach">
-            <Paperclip size={24} color={showAttach ? '#00a884' : '#aebac1'} />
-          </button>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', padding: isModern ? '8px 10px' : '10px 16px', gap: isModern ? '8px' : '12px' }}>
+        {isModern ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingBottom: 2 }}>
+            <HangingActionMenu
+              direction="up"
+              align="left"
+              size="sm"
+              accent="#0066CC"
+              triggerBg="var(--evo-surface-2, #F1F5F9)"
+              triggerColor="var(--evo-text-muted, #475569)"
+              triggerIcon={<Plus size={18} strokeWidth={2.5} />}
+              ariaLabel="Attach files or media"
+              items={[
+                { id: 'media', label: 'Photos & Videos', icon: <ImageIcon size={17} />, color: '#0066CC', onClick: () => photoInputRef.current?.click() },
+                { id: 'camera', label: 'Camera', icon: <Camera size={17} />, color: '#EC4899', onClick: () => cameraInputRef.current?.click() },
+                { id: 'doc', label: 'Document', icon: <FileText size={17} />, color: '#7C3AED', onClick: () => docInputRef.current?.click() },
+                { id: 'audio', label: 'Audio File', icon: <Music size={17} />, color: '#F59E0B', onClick: () => audioInputRef.current?.click() },
+                { id: 'loc', label: 'Share Location', icon: <MapPin size={17} />, color: '#10B981', onClick: handleLocationShare },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={e => { e.stopPropagation(); setShowEmoji(!showEmoji); setShowAttach(false); }}
+              style={{ width: 34, height: 34, borderRadius: '50%', background: showEmoji ? 'rgba(0,102,204,0.12)' : 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              title="Emoji"
+            >
+              <Smile size={21} color={showEmoji ? '#0066CC' : 'var(--evo-text-muted, #64748B)'} />
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: '16px', paddingBottom: '10px', alignItems: 'center' }}>
+            <button onClick={e => { e.stopPropagation(); setShowEmoji(!showEmoji); setShowAttach(false); }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }} title="Emoji">
+              <Smile size={28} color={showEmoji ? '#00a884' : '#aebac1'} />
+            </button>
+            <button onClick={e => { e.stopPropagation(); setShowAttach(!showAttach); setShowEmoji(false); }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', transform: showAttach ? 'rotate(45deg)' : 'none', transition: 'transform 0.2s' }} title="Attach">
+              <Paperclip size={24} color={showAttach ? '#00a884' : '#aebac1'} />
+            </button>
+          </div>
+        )}
 
-        <div style={{ flex: 1, background: '#2a3942', borderRadius: '8px', padding: '9px 12px', display: 'flex', alignItems: 'flex-end', minHeight: '42px' }}>
+        <div style={{
+          flex: 1,
+          background: isModern ? 'var(--evo-surface-2, #F1F5F9)' : '#2a3942',
+          border: isModern ? '1px solid var(--evo-border, rgba(15,23,42,0.08))' : 'none',
+          borderRadius: isModern ? '20px' : '8px',
+          padding: isModern ? '8px 14px' : '9px 12px',
+          display: 'flex',
+          alignItems: 'flex-end',
+          minHeight: isModern ? '38px' : '42px',
+        }}>
           <textarea
             ref={textareaRef}
+            className="evo-chat-input"
             value={value}
             onChange={handleTextChange}
             onKeyDown={handleKey}
-            placeholder="Type a message"
+            onFocus={() => onFocusChange?.(true)}
+            onBlur={() => onFocusChange?.(false)}
+            placeholder="Message team..."
             rows={1}
-            style={{ flex: 1, border: 'none', outline: 'none', fontSize: '15px', background: 'transparent', resize: 'none', height: '20px', maxHeight: '100px', fontFamily: '"Segoe UI","Helvetica Neue",Arial,sans-serif', lineHeight: '20px', color: '#e9edef', overflowY: 'auto' }}
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              fontSize: '15px',
+              background: 'transparent',
+              resize: 'none',
+              height: '20px',
+              maxHeight: '100px',
+              fontFamily: 'inherit',
+              lineHeight: '20px',
+              color: isModern ? 'var(--evo-text, #0F172A)' : '#e9edef',
+              caretColor: '#0066CC',
+              overflowY: 'auto',
+              padding: 0,
+            }}
           />
         </div>
 
-        <div style={{ paddingBottom: '10px' }}>
+        <div style={{ paddingBottom: isModern ? '1px' : '10px' }}>
           {(value.trim() || selectedFile) ? (
-            <button onClick={handleSend} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}>
-              <Send size={26} color="#00a884" />
+            <button
+              type="button"
+              onClick={handleSend}
+              style={isModern ? {
+                width: 38, height: 38, borderRadius: '50%', border: 'none',
+                background: 'linear-gradient(135deg, #0066CC, #0052A8)', color: '#FFFFFF',
+                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                boxShadow: '0 4px 12px rgba(0,102,204,0.28)',
+              } : { background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
+            >
+              <Send size={isModern ? 17 : 26} color={isModern ? '#FFFFFF' : '#00a884'} />
             </button>
           ) : (
-            <Mic size={26} color="#aebac1" style={{ cursor: 'pointer' }} />
+            <div style={isModern ? {
+              width: 38, height: 38, borderRadius: '50%',
+              background: 'var(--evo-surface-2, #F1F5F9)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'var(--evo-text-muted, #64748B)',
+            } : {}}>
+              <Mic size={isModern ? 18 : 26} color={isModern ? 'var(--evo-text-muted, #64748B)' : '#aebac1'} style={{ cursor: 'pointer' }} />
+            </div>
           )}
         </div>
       </div>

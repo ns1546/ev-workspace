@@ -6,7 +6,7 @@ import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { dispatchNativeAlert } from '../utils/nativeAlertBridge';
-import { Users, Search, MoreVertical, Video, Phone, Lock, ArrowDown, Pin, X as XIcon, Plus, MessageSquare } from 'lucide-react';
+import { Users, Search, MoreVertical, Video, Phone, Lock, ArrowDown, Pin, X as XIcon, Plus, MessageSquare, ChevronLeft, Star, Info, Sparkles, SlidersHorizontal } from 'lucide-react';
 import MessageBubble, { getSenderColor } from './chat/MessageBubble';
 import GroupInfoPanel from './chat/GroupInfoPanel';
 import MessageInput from './chat/MessageInput';
@@ -16,6 +16,8 @@ import ProfileModal from './chat/modals/ProfileModal';
 import SettingsModal from './chat/modals/SettingsModal';
 import CommunitiesModal from './chat/modals/CommunitiesModal';
 import NewGroupModal from './chat/modals/NewGroupModal';
+import MobileBottomSheet from './MobileBottomSheet';
+import HangingActionMenu from './ui/HangingActionMenu';
 import { useConfirm } from '../contexts/ConfirmContext';
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -170,6 +172,7 @@ const WhatsApp = () => {
   const [isSelectingMessages, setIsSelectingMessages] = useState(false);
   const [ongoingCall, setOngoingCall] = useState(null);
   const [dismissedCalls, setDismissedCalls] = useState(new Set());
+  const [composerFocused, setComposerFocused] = useState(false);
 
   const chatBodyRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -339,19 +342,50 @@ const WhatsApp = () => {
   };
 
   const handleInitiateCall = async (type) => {
-    const roomId = `WhatsApp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    
-    await addDoc(collection(db, 'calls'), {
-      type: type, // 'audio' or 'video'
-      status: 'ringing',
-      callerId: currentUser?.uid,
-      callerName: userData?.name || 'User',
-      targetUid: 'all',
-      roomId: roomId,
-      createdAt: Date.now()
-    });
-    
-    window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', { detail: { roomId, type } }));
+    const roomId = `Evorise_${type}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    const now = Date.now();
+    const callerName = userData?.name || currentUser?.email?.split('@')[0] || 'Team Member';
+
+    try {
+      await addDoc(collection(db, 'calls'), {
+        type: type, // 'audio', 'video', or 'meeting'
+        status: 'ringing',
+        callerId: currentUser?.uid,
+        callerName,
+        targetUid: 'all',
+        roomId: roomId,
+        createdAt: now,
+        lastPing: now,
+      });
+
+      // Also post an interactive joinable call card directly inside the team chat
+      await addDoc(collection(db, 'group_messages'), {
+        senderId: currentUser?.uid,
+        senderName: callerName,
+        text: type === 'audio' ? 'Started a live Voice Call' : type === 'meeting' ? 'Started an Instant Team Meeting' : 'Started a live Video Call',
+        callRoomId: roomId,
+        callType: type === 'audio' ? 'audio' : 'video',
+        timestamp: now,
+        isDeleted: false,
+        replyTo: null,
+        reactions: {},
+        starredBy: [],
+        read: false,
+      });
+
+      // Notify all teammates immediately
+      sendNotification({
+        title: `${callerName} started a ${type === 'audio' ? 'Voice Call' : 'Video Call'}`,
+        body: 'Tap to join the live Evorise room now',
+        module: 'whatsapp',
+        targetUid: 'all',
+        type: 'call',
+      });
+    } catch (err) {
+      console.error('Failed to initiate call record:', err);
+    }
+
+    window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', { detail: { roomId, type: type === 'audio' ? 'audio' : 'video' } }));
   };
 
   const handleReact = async (id, emoji) => {
@@ -505,68 +539,206 @@ const WhatsApp = () => {
     else if (action === 'exit_group') showToast('Admin cannot exit main group');
   };
 
-  // ── MOBILE RENDER ─────────────────────────────────────────────────────
+  // ── MOBILE RENDER (EVORISE OS 4.2 INTELLIGENT MESSAGING UI) ────────────
   if (isMobile) {
-    return (
-      <div id="whatsapp-root"
-        style={{ display:'flex', flexDirection:'column', flex: 1, height: '100%', minHeight: '100%', width: '100%', background:'#000', fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif', position:'relative', overflow:'hidden' }}
-        onClick={() => { setContextMenu(null); setReactionMenu(null); }}>
+    const starredList = messages.filter(m => (m.starredBy || []).includes(currentUser?.uid));
+    const quickReplies = ['On it 👍', 'Done ✅', 'Checking now', 'Let’s jump on a call'];
 
-        {/* ── Native Chat Header ─────────────────── */}
-        <div style={{ background:'#1C1C1E', borderBottom:'0.5px solid #38383A', padding:'10px 16px', display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0, zIndex:10 }}>
-          <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-            <div style={{ width:38, height:38, borderRadius:19, background:'#34C759', display:'flex', alignItems:'center', justifyContent:'center', color:'white', flexShrink:0 }}>
-              <Users size={20} />
-            </div>
-            <div>
-              <div style={{ fontSize:16, fontWeight:600, color:'white', lineHeight:1.2 }}>Evorise Global Team</div>
-              <div style={{ fontSize:12, color:'#8E8E93', marginTop:1 }}>
-                {typingUsers.length > 0
-                  ? <span style={{ color:'#34C759' }}>{typingUsers.map(u => u.name).join(', ')} typing…</span>
-                  : `${team.length} members`}
+    return (
+      <div
+        id="whatsapp-root"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          height: '100%',
+          minHeight: '100%',
+          width: '100%',
+          background: 'var(--evo-bg, #F2F4F8)',
+          fontFamily: 'var(--evo-font-sans, inherit)',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+        onClick={() => { setContextMenu(null); setReactionMenu(null); }}
+      >
+        {/* ── Intelligent Glass Chat Header ─────────────────── */}
+        <div style={{
+          background: 'var(--evo-surface, #FFFFFF)',
+          borderBottom: '1px solid var(--evo-border, rgba(15,23,42,0.08))',
+          padding: '10px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexShrink: 0,
+          zIndex: 30,
+          boxShadow: '0 2px 10px rgba(15,23,42,0.04)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('evorise-nav-back'))}
+              aria-label="Back to Home"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 11,
+                border: '1px solid var(--evo-border, rgba(15,23,42,0.08))',
+                background: 'var(--evo-surface-2, #F1F5F9)',
+                color: 'var(--evo-text, #0F172A)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <ChevronLeft size={19} strokeWidth={2.5} />
+            </button>
+
+            <div
+              onClick={() => setShowInfo(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1, cursor: 'pointer' }}
+            >
+              <div style={{
+                width: 38,
+                height: 38,
+                borderRadius: 13,
+                background: 'linear-gradient(135deg, #0066CC, #0EA5E9)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#FFFFFF',
+                flexShrink: 0,
+                boxShadow: '0 4px 12px rgba(0,102,204,0.24)',
+              }}>
+                <Users size={19} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--evo-text, #0F172A)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', letterSpacing: '-0.02em' }}>
+                  Evorise Global Team
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--evo-text-muted, #64748B)', marginTop: 2, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981', display: 'inline-block' }} />
+                  {typingUsers.length > 0
+                    ? <span style={{ color: '#0066CC' }}>{typingUsers.map(u => u.name).join(', ')} typing…</span>
+                    : `${team.length} members`}
+                </div>
               </div>
             </div>
           </div>
-          <div style={{ display:'flex', gap:18, color:'#0A84FF' }}>
-            <Video size={22} style={{ cursor:'pointer' }} onClick={() => handleInitiateCall('video')} />
-            <Phone size={20} style={{ cursor:'pointer' }} onClick={() => handleInitiateCall('audio')} />
+
+          {/* 1-tap Call + Signature Vertical Hanging Action Rail */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => handleInitiateCall('audio')}
+              aria-label="Voice Call"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: 'none',
+                background: 'rgba(16, 185, 129, 0.14)',
+                color: '#059669',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Phone size={17} strokeWidth={2.3} />
+            </button>
+
+            <HangingActionMenu
+              direction="down"
+              align="right"
+              size="md"
+              accent="#0066CC"
+              triggerIcon={<SlidersHorizontal size={17} strokeWidth={2.3} />}
+              ariaLabel="Chat actions"
+              items={[
+                { id: 'video', label: 'Video Call', icon: <Video size={17} />, color: '#0066CC', onClick: () => handleInitiateCall('video') },
+                { id: 'audio', label: 'Voice Call', icon: <Phone size={17} />, color: '#10B981', onClick: () => handleInitiateCall('audio') },
+                { id: 'meet', label: 'Instant Meeting', icon: <Sparkles size={17} />, color: '#7C3AED', onClick: () => handleInitiateCall('meeting') },
+                { id: 'search', label: showSearchPanel ? 'Close Search' : 'Search Chat', icon: <Search size={17} />, color: '#0EA5E9', onClick: () => setShowSearchPanel(v => !v) },
+                { id: 'starred', label: 'Starred', icon: <Star size={17} />, color: '#F59E0B', badge: starredList.length || null, onClick: () => setShowStarred(true) },
+                { id: 'info', label: 'Team Info', icon: <Info size={17} />, color: '#64748B', onClick: () => setShowInfo(true) },
+              ]}
+            />
           </div>
         </div>
+
+        {/* ── In-Chat Search Bar (Mobile) ────────────── */}
+        {showSearchPanel && (
+          <div style={{
+            padding: '8px 12px',
+            background: 'var(--evo-surface, #FFFFFF)',
+            borderBottom: '1px solid var(--evo-border, rgba(15,23,42,0.08))',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexShrink: 0,
+          }}>
+            <Search size={16} color="var(--evo-text-muted, #64748B)" />
+            <input
+              autoFocus
+              type="text"
+              className="evo-chat-input"
+              placeholder="Search messages..."
+              value={msgSearchQuery}
+              onChange={e => setMsgSearchQuery(e.target.value)}
+              style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', color: 'var(--evo-text, #0F172A)', fontSize: 14, padding: '4px 0' }}
+            />
+            {msgSearchQuery && (
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#0066CC' }}>{displayedMessages.length} found</span>
+            )}
+            <button
+              type="button"
+              onClick={() => { setMsgSearchQuery(''); setShowSearchPanel(false); }}
+              style={{ background: 'var(--evo-surface-2, #F1F5F9)', border: 'none', borderRadius: 8, padding: '4px 9px', fontSize: 12, fontWeight: 700, color: 'var(--evo-text-muted, #475569)', cursor: 'pointer' }}
+            >
+              Done
+            </button>
+          </div>
+        )}
 
         {/* ── Pinned Message Banner ──────────────── */}
         {pinnedMsg && (
           <div onClick={() => scrollToMessage(pinnedMsg.id)}
-            style={{ background:'#1C1C1E', borderBottom:'0.5px solid #38383A', display:'flex', alignItems:'center', gap:10, padding:'8px 16px', cursor:'pointer', flexShrink:0 }}>
-            <Pin size={13} color="#34C759" />
-            <div style={{ flex:1, minWidth:0 }}>
-              <div style={{ fontSize:12, color:'#34C759', fontWeight:500 }}>Pinned Message</div>
-              <div style={{ fontSize:13, color:'#E5E5EA', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+            style={{ background: 'var(--evo-surface, #FFFFFF)', borderBottom: '1px solid var(--evo-border, rgba(15,23,42,0.07))', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', cursor: 'pointer', flexShrink: 0 }}>
+            <div style={{ width: 26, height: 26, borderRadius: 8, background: 'rgba(0,102,204,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Pin size={13} color="#0066CC" />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 11, color: '#0066CC', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Pinned</div>
+              <div style={{ fontSize: 12.5, color: 'var(--evo-text, #0F172A)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
                 {pinnedMsg.text}
               </div>
             </div>
-            <button onClick={e => { e.stopPropagation(); handlePin(pinnedMsg); }}
-              style={{ background:'none', border:'none', color:'#636366', cursor:'pointer', padding:2, display:'flex' }}>
-              <XIcon size={16} />
+            <button type="button" onClick={e => { e.stopPropagation(); handlePin(pinnedMsg); }}
+              style={{ background: 'none', border: 'none', color: 'var(--evo-text-muted, #64748B)', cursor: 'pointer', padding: 4, display: 'flex' }}>
+              <XIcon size={15} />
             </button>
           </div>
         )}
 
         {/* ── Ongoing Call Banner ────────────────── */}
         {ongoingCall && !dismissedCalls.has(ongoingCall.id) && (
-          <div style={{ background:'#1DB954', padding:'10px 16px', display:'flex', alignItems:'center', justifyContent:'space-between', color:'white', cursor:'pointer', flexShrink:0 }}
-            onClick={() => ongoingCall.roomId && window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', { detail:{ roomId:ongoingCall.roomId, type:ongoingCall.type } }))}>
-            <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-              {ongoingCall.type === 'video' ? <Video size={18} /> : <Phone size={18} />}
+          <div style={{ background: 'linear-gradient(135deg, #10B981, #059669)', padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'white', cursor: 'pointer', flexShrink: 0 }}
+            onClick={() => ongoingCall.roomId && window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', { detail: { roomId: ongoingCall.roomId, type: ongoingCall.type === 'audio' ? 'audio' : 'video' } }))}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {ongoingCall.type === 'audio' ? <Phone size={18} /> : <Video size={18} />}
               <div>
-                <div style={{ fontWeight:600, fontSize:14 }}>Ongoing {ongoingCall.type==='video'?'Video':'Audio'} Call</div>
-                <div style={{ fontSize:12, opacity:0.9 }}>Started by {ongoingCall.callerName}</div>
+                <div style={{ fontWeight: 800, fontSize: 13.5 }}>Live {ongoingCall.type === 'audio' ? 'Voice' : 'Video'} Call</div>
+                <div style={{ fontSize: 11.5, opacity: 0.92 }}>Started by {ongoingCall.callerName}</div>
               </div>
             </div>
-            <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-              <span style={{ background:'white', color:'#1DB954', borderRadius:14, padding:'5px 12px', fontWeight:600, fontSize:13 }}>Join</span>
-              <button onClick={e => { e.stopPropagation(); setDismissedCalls(p => new Set(p).add(ongoingCall.id)); }}
-                style={{ background:'none', border:'none', color:'white', cursor:'pointer', display:'flex' }}>
-                <XIcon size={18} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ background: '#FFFFFF', color: '#059669', borderRadius: 999, padding: '5px 12px', fontWeight: 800, fontSize: 12.5 }}>Join</span>
+              <button type="button" onClick={e => { e.stopPropagation(); setDismissedCalls(p => new Set(p).add(ongoingCall.id)); }}
+                style={{ background: 'rgba(255,255,255,0.2)', border: 'none', borderRadius: '50%', width: 26, height: 26, color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <XIcon size={14} />
               </button>
             </div>
           </div>
@@ -574,13 +746,13 @@ const WhatsApp = () => {
 
         {/* ── Message Body ───────────────────────── */}
         <div ref={chatBodyRef} onScroll={handleScroll}
-          style={{ flex:1, overflowY:'auto', WebkitOverflowScrolling: 'touch', background:'#000', display:'flex', flexDirection:'column', padding:'0 0 8px' }}>
+          style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: 'var(--evo-bg, #F2F4F8)', display: 'flex', flexDirection: 'column', padding: '0 0 10px' }}>
 
           {/* Encryption notice */}
-          <div style={{ display:'flex', justifyContent:'center', padding:'16px 12px 8px' }}>
-            <div style={{ background:'#1C1C1E', padding:'7px 14px', borderRadius:8, fontSize:12, color:'#636366', display:'flex', alignItems:'center', gap:6, maxWidth:320, textAlign:'center', lineHeight:'16px' }}>
-              <Lock size={11} color="#636366" style={{ flexShrink:0 }} />
-              Messages are end-to-end encrypted.
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '14px 12px 6px' }}>
+            <div style={{ background: 'var(--evo-surface, #FFFFFF)', border: '1px solid var(--evo-border, rgba(15,23,42,0.07))', padding: '5px 12px', borderRadius: 999, fontSize: 11.5, color: 'var(--evo-text-muted, #64748B)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Lock size={11} color="#0066CC" style={{ flexShrink: 0 }} />
+              Evorise encrypted team channel
             </div>
           </div>
 
@@ -594,21 +766,22 @@ const WhatsApp = () => {
               const d = new Date(ts); return isNaN(d.getTime()) ? new Date() : d;
             };
             const dateStr = parseDate(msg.timestamp).toLocaleDateString();
-            const prevDateStr = idx > 0 ? parseDate(displayedMessages[idx-1].timestamp).toLocaleDateString() : null;
+            const prevDateStr = idx > 0 ? parseDate(displayedMessages[idx - 1].timestamp).toLocaleDateString() : null;
             const showDateSep = dateStr !== prevDateStr;
             return (
               <React.Fragment key={msg.id}>
                 {showDateSep && (
-                  <div style={{ display:'flex', justifyContent:'center', margin:'10px 0' }}>
-                    <div style={{ background:'#1C1C1E', padding:'4px 12px', borderRadius:8, fontSize:12, color:'#636366' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0' }}>
+                    <div style={{ background: 'var(--evo-surface, #FFFFFF)', border: '1px solid var(--evo-border, rgba(15,23,42,0.07))', padding: '3px 11px', borderRadius: 999, fontSize: 11, fontWeight: 700, color: 'var(--evo-text-muted, #64748B)' }}>
                       {dateStr === new Date().toLocaleDateString() ? 'Today' : dateStr}
                     </div>
                   </div>
                 )}
                 <MessageBubble
+                  variant="modern"
                   msg={msg} isMe={msg.senderId === currentUser?.uid}
-                  prevMsg={idx > 0 ? displayedMessages[idx-1] : null}
-                  nextMsg={idx < displayedMessages.length-1 ? displayedMessages[idx+1] : null}
+                  prevMsg={idx > 0 ? displayedMessages[idx - 1] : null}
+                  nextMsg={idx < displayedMessages.length - 1 ? displayedMessages[idx + 1] : null}
                   currentUserId={currentUser?.uid} team={team}
                   onReply={setReplyingTo} onStar={handleStar}
                   onDelete={openContextMenu} onReact={openReactionMenu}
@@ -623,53 +796,203 @@ const WhatsApp = () => {
 
         {/* ── Typing Indicator ───────────────────── */}
         {typingUsers.length > 0 && (
-          <div style={{ background:'#1C1C1E', padding:'6px 16px', display:'flex', alignItems:'center', gap:8, borderTop:'0.5px solid #38383A', flexShrink:0 }}>
-            <div style={{ display:'flex', gap:3, alignItems:'center' }}>
-              {[0,1,2].map(i => (
-                <div key={i} style={{ width:5, height:5, borderRadius:'50%', background:'#34C759', animation:`bounce 1.2s ${i*0.2}s infinite` }} />
+          <div style={{ background: 'var(--evo-surface, #FFFFFF)', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 8, borderTop: '1px solid var(--evo-border, rgba(15,23,42,0.06))', flexShrink: 0 }}>
+            <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+              {[0, 1, 2].map(i => (
+                <div key={i} style={{ width: 5, height: 5, borderRadius: '50%', background: '#0066CC', animation: `bounce 1.2s ${i * 0.2}s infinite` }} />
               ))}
             </div>
-            <span style={{ fontSize:13, color:'#8E8E93' }}>
-              {typingUsers.length===1 ? `${typingUsers[0].name} is typing…` : `${typingUsers.map(u=>u.name).join(', ')} are typing…`}
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--evo-text-muted, #64748B)' }}>
+              {typingUsers.length === 1 ? `${typingUsers[0].name} is typing…` : `${typingUsers.map(u => u.name).join(', ')} are typing…`}
             </span>
+          </div>
+        )}
+
+        {/* ── Smart Quick-Reply Suggestions Strip ── */}
+        {!composerFocused && !showSearchPanel && (
+          <div style={{
+            display: 'flex',
+            gap: 6,
+            overflowX: 'auto',
+            scrollbarWidth: 'none',
+            padding: '6px 12px',
+            background: 'var(--evo-bg, #F2F4F8)',
+            flexShrink: 0,
+          }}>
+            {quickReplies.map((qr) => (
+              <button
+                key={qr}
+                type="button"
+                onClick={() => handleSend(qr)}
+                style={{
+                  flexShrink: 0,
+                  padding: '5px 11px',
+                  borderRadius: 999,
+                  border: '1px solid var(--evo-border, rgba(15,23,42,0.08))',
+                  background: 'var(--evo-surface, #FFFFFF)',
+                  color: 'var(--evo-text, #0F172A)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
+                }}
+              >
+                {qr}
+              </button>
+            ))}
           </div>
         )}
 
         {/* ── Scroll to Bottom Button ────────────── */}
         {showScrollBtn && (
-          <button onClick={scrollToBottom}
-            style={{ position:'absolute', bottom:80, right:16, width:40, height:40, borderRadius:20, background:'#1C1C1E', border:'0.5px solid #38383A', boxShadow:'0 2px 10px rgba(0,0,0,0.5)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', color:'#8E8E93', zIndex:10 }}>
+          <button type="button" onClick={scrollToBottom}
+            style={{ position: 'absolute', bottom: composerFocused ? 76 : 152, right: 14, width: 38, height: 38, borderRadius: 19, background: 'var(--evo-surface, #FFFFFF)', border: '1px solid var(--evo-border, rgba(15,23,42,0.1))', boxShadow: '0 4px 14px rgba(15,23,42,0.16)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0066CC', zIndex: 15 }}>
             {unreadCount > 0 && (
-              <div style={{ position:'absolute', top:-6, left:'50%', transform:'translateX(-50%)', background:'#34C759', color:'white', fontSize:10, fontWeight:700, padding:'1px 5px', borderRadius:8, minWidth:16, textAlign:'center' }}>
+              <div style={{ position: 'absolute', top: -7, left: '50%', transform: 'translateX(-50%)', background: '#0066CC', color: 'white', fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 999, minWidth: 16, textAlign: 'center' }}>
                 {unreadCount}
               </div>
             )}
-            <ArrowDown size={20} />
+            <ArrowDown size={18} />
           </button>
         )}
 
-        {/* ── Message Input ──────────────────────── */}
-        <div style={{ paddingBottom:'calc(83px + env(safe-area-inset-bottom))', backgroundColor:'#1C1C1E', borderTop:'0.5px solid #38383A', flexShrink:0 }}>
+        {/* ── Message Input (flush above keyboard when focused, clears bottom nav otherwise) */}
+        <div style={{
+          paddingBottom: composerFocused ? 'env(safe-area-inset-bottom, 0px)' : 'calc(66px + env(safe-area-inset-bottom, 0px))',
+          backgroundColor: 'var(--evo-surface, #FFFFFF)',
+          borderTop: '1px solid var(--evo-border, rgba(15,23,42,0.08))',
+          flexShrink: 0,
+          transition: 'padding-bottom 0.16s ease',
+        }}>
           <MessageInput
+            variant="modern"
             onSend={handleSend} replyingTo={replyingTo}
             onCancelReply={() => setReplyingTo(null)}
             team={team} onTyping={handleTyping}
+            onFocusChange={setComposerFocused}
           />
         </div>
 
-        {/* Context menus share same component (desktop + mobile) */}
+        {/* Context menus */}
         <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} onReply={setReplyingTo}
           onStar={handleStar} onDelete={handleDelete} onPin={handlePin} onForward={handleForward}
           currentUserId={currentUser?.uid} onReactOpen={(msg) => openReactionMenu(null, msg)} />
         <ReactionPicker menu={reactionMenu} onClose={() => setReactionMenu(null)} onReact={handleReact}
-          currentReaction={reactionMenu ? messages.find(m=>m.id===reactionMenu.msg?.id)?.reactions?.[currentUser?.uid] : null} />
+          currentReaction={reactionMenu ? messages.find(m => m.id === reactionMenu.msg?.id)?.reactions?.[currentUser?.uid] : null} />
+
+        {/* Mobile Channel Info Sheet */}
+        <MobileBottomSheet
+          open={showInfo}
+          onClose={() => setShowInfo(false)}
+          title="Evorise Global Team"
+          subtitle={`${team.length} workspace members`}
+          zIndex={10110}
+          maxHeight="80dvh"
+        >
+          <div style={{ padding: '14px 16px 28px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => { setShowInfo(false); handleInitiateCall('audio'); }}
+                style={{ padding: '12px', borderRadius: 14, border: 'none', background: 'rgba(16,185,129,0.12)', color: '#059669', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}
+              >
+                <Phone size={16} /> Voice Call
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowInfo(false); handleInitiateCall('video'); }}
+                style={{ padding: '12px', borderRadius: 14, border: 'none', background: 'rgba(0,102,204,0.12)', color: '#0066CC', fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, cursor: 'pointer' }}
+              >
+                <Video size={16} /> Video Call
+              </button>
+            </div>
+            <div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--evo-text-muted, #64748B)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 6 }}>Members</div>
+            {team.map(member => (
+              <div key={member.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 13, background: 'var(--evo-surface-2, #F8FAFC)' }}>
+                <div style={{ width: 34, height: 34, borderRadius: '50%', background: getSenderColor(member.id), color: '#FFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 13 }}>
+                  {(member.name || 'U').charAt(0).toUpperCase()}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--evo-text, #0F172A)' }}>{member.name || member.email}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--evo-text-muted, #64748B)' }}>{member.role || 'Team Member'}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </MobileBottomSheet>
+
+        {/* Mobile Starred Messages Sheet */}
+        <MobileBottomSheet
+          open={showStarred}
+          onClose={() => setShowStarred(false)}
+          title="Starred Messages"
+          subtitle={`${starredList.length} saved`}
+          zIndex={10110}
+          maxHeight="75dvh"
+        >
+          <div style={{ padding: '14px 16px 28px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {starredList.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 28, color: 'var(--evo-text-muted, #64748B)', fontSize: 13.5 }}>No starred messages yet.</div>
+            ) : starredList.map(m => (
+              <div
+                key={m.id}
+                onClick={() => { setShowStarred(false); scrollToMessage(m.id); }}
+                style={{ padding: '12px 14px', borderRadius: 14, background: 'var(--evo-surface-2, #F8FAFC)', cursor: 'pointer' }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#0066CC', marginBottom: 3 }}>{m.senderName || 'Team'}</div>
+                <div style={{ fontSize: 13.5, color: 'var(--evo-text, #0F172A)' }}>{m.text}</div>
+              </div>
+            ))}
+          </div>
+        </MobileBottomSheet>
+
+        {/* Mobile Forward Message Sheet */}
+        <MobileBottomSheet
+          open={Boolean(forwardMsg)}
+          onClose={() => setForwardMsg(null)}
+          title="Forward Message"
+          subtitle="Send to Evorise Global Team or copy"
+          zIndex={10115}
+          maxHeight="60dvh"
+        >
+          {forwardMsg && (
+            <div style={{ padding: '14px 16px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ padding: 12, borderRadius: 12, background: 'var(--evo-surface-2, #F8FAFC)', fontSize: 13.5, color: 'var(--evo-text, #0F172A)' }}>
+                {forwardMsg.text}
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleSend(`↪ Forwarded: ${forwardMsg.text}`);
+                  setForwardMsg(null);
+                  showToast('Message forwarded to team');
+                }}
+                style={{ width: '100%', padding: '13px', borderRadius: 13, border: 'none', background: '#0066CC', color: '#FFFFFF', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
+              >
+                Forward to Evorise Global Team
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(forwardMsg.text || '');
+                  setForwardMsg(null);
+                  showToast('Copied to clipboard');
+                }}
+                style={{ width: '100%', padding: '12px', borderRadius: 13, border: '1px solid var(--evo-border, rgba(15,23,42,0.1))', background: 'transparent', color: 'var(--evo-text, #0F172A)', fontWeight: 700, fontSize: 13.5, cursor: 'pointer' }}
+              >
+                Copy Message Text
+              </button>
+            </div>
+          )}
+        </MobileBottomSheet>
+
         {lightboxImage && (
           <div onClick={() => setLightboxImage(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
             <img src={lightboxImage} alt="Preview" style={{ maxWidth: '100%', maxHeight: '88dvh', borderRadius: 14, objectFit: 'contain' }} />
           </div>
         )}
         {toastMsg && (
-          <div style={{ position: 'fixed', bottom: 100, left: '50%', transform: 'translateX(-50%)', background: 'rgba(15,23,42,0.9)', color: '#FFF', padding: '10px 18px', borderRadius: 999, fontSize: 13, fontWeight: 600, zIndex: 99999 }}>
+          <div style={{ position: 'fixed', bottom: 100, left: '50%', transform: 'translateX(-50%)', background: 'rgba(15,23,42,0.92)', color: '#FFF', padding: '10px 18px', borderRadius: 999, fontSize: 13, fontWeight: 600, zIndex: 99999 }}>
             {toastMsg}
           </div>
         )}

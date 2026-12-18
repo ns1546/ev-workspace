@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCheck, Star, Trash2, ChevronDown, Smile } from 'lucide-react';
+import { CheckCheck, Star, Trash2, ChevronDown, Smile, Phone, Video } from 'lucide-react';
 
 const SENDER_COLORS = ['#d93025','#e6711c','#9c27b0','#357ae8','#0088cc','#008069','#c2185b','#00796b'];
 
@@ -30,8 +30,9 @@ const parseDate = (ts) => {
   return isNaN(d.getTime()) ? new Date() : d;
 };
 
-const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onReply, onStar, onDelete, onReact, onScrollTo, onImageClick, dateStr, isSelectingMessages }) => {
+const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onReply, onStar, onDelete, onReact, onScrollTo, onImageClick, dateStr, isSelectingMessages, variant = 'dark' }) => {
   const [hovered, setHovered] = useState(false);
+  const isModern = variant === 'modern';
 
   const showTail = !prevMsg || prevMsg.senderId !== msg.senderId || parseDate(prevMsg.timestamp).toLocaleDateString() !== dateStr;
   const isLastFromUser = !nextMsg || nextMsg.senderId !== msg.senderId || parseDate(nextMsg.timestamp).toLocaleDateString() !== dateStr;
@@ -52,24 +53,40 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
     const parts = text.split(/(@[a-zA-Z0-9_]+(?:\s[a-zA-Z0-9_]+)?)/g);
     return parts.map((part, i) => {
       if (part.startsWith('@')) {
-        return <span key={i} style={{ color: '#53bdeb' }}>{part}</span>;
+        return <span key={i} style={{ color: isModern ? (isMe ? '#BAE6FD' : '#0066CC') : '#53bdeb', fontWeight: 700 }}>{part}</span>;
       }
       return part;
     });
   };
+
+  const bubbleBg = isModern
+    ? (isMe ? 'linear-gradient(135deg, #0066CC, #0052A8)' : 'var(--evo-surface, #FFFFFF)')
+    : (isMe ? '#005c4b' : '#1f2c34');
+  const bubbleColor = isModern
+    ? (isMe ? '#FFFFFF' : 'var(--evo-text, #0F172A)')
+    : '#e9edef';
+  const metaColor = isModern
+    ? (isMe ? 'rgba(255,255,255,0.78)' : 'var(--evo-text-muted, #64748B)')
+    : '#aebac1';
 
   return (
     <div
       id={`msg-container-${msg.id}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      onContextMenu={(e) => {
+        if (isModern && !msg.isDeleted) {
+          e.preventDefault();
+          onDelete(e, msg);
+        }
+      }}
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: isMe ? 'flex-end' : 'flex-start',
-        paddingLeft: '16px',
-        paddingRight: '16px',
-        marginBottom: hasReactions ? '20px' : (isLastFromUser ? '12px' : '2px'),
+        paddingLeft: isModern ? '12px' : '16px',
+        paddingRight: isModern ? '12px' : '16px',
+        marginBottom: hasReactions ? '20px' : (isLastFromUser ? '10px' : '3px'),
         position: 'relative',
         transition: 'background 0.3s ease',
       }}
@@ -82,18 +99,21 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
       )}
 
       <div id={`msg-bubble-${msg.id}`} style={{
-        maxWidth: '65%',
-        minWidth: '100px',
-        background: isMe ? '#005c4b' : '#1f2c34',
-        color: isMe ? '#e9edef' : '#e9edef',
-        borderRadius: isMe
-          ? (showTail ? '8px 0 8px 8px' : '8px')
-          : (showTail ? '0 8px 8px 8px' : '8px'),
-        boxShadow: '0 1px 0.5px rgba(0,0,0,.25)',
+        maxWidth: isModern ? '82%' : '65%',
+        minWidth: '96px',
+        background: bubbleBg,
+        color: bubbleColor,
+        border: isModern && !isMe ? '1px solid var(--evo-border, rgba(15,23,42,0.07))' : 'none',
+        borderRadius: isModern
+          ? (isMe ? '18px 18px 5px 18px' : '18px 18px 18px 5px')
+          : (isMe
+            ? (showTail ? '8px 0 8px 8px' : '8px')
+            : (showTail ? '0 8px 8px 8px' : '8px')),
+        boxShadow: isModern ? (isMe ? '0 3px 12px rgba(0,102,204,0.22)' : '0 1px 4px rgba(15,23,42,0.06)') : '0 1px 0.5px rgba(0,0,0,.25)',
         position: 'relative',
-        padding: msg.mediaUrl && msg.mediaType === 'image' ? '4px 4px 8px 4px' : '6px 7px 8px 9px',
+        padding: msg.mediaUrl && msg.mediaType === 'image' ? '4px 4px 8px 4px' : (isModern ? '8px 11px 8px 12px' : '6px 7px 8px 9px'),
       }}>
-        <Tail isMe={isMe} />
+        {!isModern && <Tail isMe={isMe} />}
 
         {/* Sender name (group, not me, first in sequence) */}
         {!isMe && showTail && (
@@ -164,8 +184,39 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
         )}
 
         {/* Message text + timestamp inline */}
+        {msg.callRoomId && !msg.isDeleted && (
+          <div style={{ marginBottom: 6, marginTop: 2 }}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.dispatchEvent(new CustomEvent('START_NATIVE_CALL', {
+                  detail: { roomId: msg.callRoomId, type: msg.callType || 'video' }
+                }));
+              }}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: 11,
+                border: 'none',
+                background: isMe ? 'rgba(255,255,255,0.2)' : 'linear-gradient(135deg, #10B981, #059669)',
+                color: '#FFFFFF',
+                fontWeight: 700,
+                fontSize: 13,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+                cursor: 'pointer',
+              }}
+            >
+              {msg.callType === 'audio' ? <Phone size={15} /> : <Video size={15} />}
+              Join Live {msg.callType === 'audio' ? 'Voice Call' : 'Video Room'}
+            </button>
+          </div>
+        )}
         {(!msg.mediaUrl || msg.text) && (
-        <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap', fontSize: '14.2px', lineHeight: '19px', color: msg.isDeleted ? '#8696a0' : '#e9edef', fontStyle: msg.isDeleted ? 'italic' : 'normal', padding: msg.mediaUrl && msg.mediaType === 'image' ? '4px 4px 0 4px' : '0' }}>
+        <div style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap', fontSize: '14.2px', lineHeight: '19.5px', color: msg.isDeleted ? metaColor : bubbleColor, fontStyle: msg.isDeleted ? 'italic' : 'normal', padding: msg.mediaUrl && msg.mediaType === 'image' ? '4px 4px 0 4px' : '0' }}>
           {msg.isDeleted && (
             <svg viewBox="0 0 19 18" width="14" height="14" style={{ marginRight: '4px', verticalAlign: 'middle' }}>
               <path fill="#8696a0" d="M9.5.5c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9-4.03-9-9-9zm0 1c4.41 0 8 3.59 8 8s-3.59 8-8 8-8-3.59-8-8 3.59-8 8-8zm-.5 3v5l4.25 2.52.77-1.28-3.52-2.09V4.5H9z"/>
@@ -173,7 +224,7 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
           )}
           {renderText(msg.text)}
           {/* Spacer pushes timestamp to bottom-right */}
-          <span style={{ display: 'inline-block', width: isStarred ? '90px' : '74px' }}></span>
+          <span style={{ display: 'inline-block', width: isStarred ? '88px' : '72px' }}></span>
         </div>
         )}
 
@@ -182,8 +233,8 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
           position: 'absolute',
           right: '8px',
           bottom: '4px',
-          fontSize: '11px',
-          color: '#aebac1',
+          fontSize: '10.5px',
+          color: msg.mediaUrl && msg.mediaType === 'image' ? '#FFFFFF' : metaColor,
           display: 'flex',
           alignItems: 'center',
           gap: '3px',
@@ -192,10 +243,10 @@ const MessageBubble = ({ msg, isMe, prevMsg, nextMsg, currentUserId, team, onRep
           padding: msg.mediaUrl && msg.mediaType === 'image' ? '2px 4px' : '0',
           borderRadius: '4px',
         }}>
-          {isStarred && <Star size={10} fill="#aebac1" color="#aebac1" />}
+          {isStarred && <Star size={10} fill={metaColor} color={metaColor} />}
           <span>{timeStr}</span>
           {isMe && !msg.isDeleted && (
-            <CheckCheck size={15} color={msg.read ? '#53bdeb' : '#aebac1'} style={{ marginLeft: '1px' }} />
+            <CheckCheck size={14} color={msg.read ? '#38BDF8' : metaColor} style={{ marginLeft: '1px' }} />
           )}
         </div>
 
