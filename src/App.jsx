@@ -1,5 +1,6 @@
 import React, { useState, useTransition, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
 import { 
   LayoutDashboard, 
   Users, 
@@ -404,43 +405,73 @@ const App = () => {
 
   if (systemLocked) {
     return (
-      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'var(--bg-matte)' }}>
-        <div className="glass-panel" style={{ width: '400px', padding: '40px', borderRadius: '24px', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center', animation: 'float-in 0.5s ease-out forwards' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(255, 87, 34, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-deep-orange)', marginBottom: '10px' }}>
-             <Lock size={40} />
+      <div className="app-container" style={{ justifyContent: 'center', alignItems: 'center', background: 'radial-gradient(circle at 30% 20%, #10244a 0%, #0a1226 55%, #060b18 100%)', padding: '20px' }}>
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+          style={{
+            width: 'min(92vw, 400px)',
+            padding: '36px 28px',
+            borderRadius: '26px',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '18px',
+            alignItems: 'center',
+            background: 'rgba(15, 23, 42, 0.72)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            backdropFilter: 'blur(24px)',
+            boxShadow: '0 28px 72px rgba(0,0,0,0.52)',
+          }}
+        >
+          <div style={{ position: 'relative', width: 88, height: 88, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <motion.div
+              animate={{ scale: isUnlocking ? [0.95, 1.38, 0.95] : [0.94, 1.2, 0.94], opacity: [0.55, 0.1, 0.55] }}
+              transition={{ duration: isUnlocking ? 1.1 : 2.4, repeat: Infinity, ease: 'easeInOut' }}
+              style={{ position: 'absolute', inset: -6, borderRadius: '50%', border: '2px solid rgba(56, 189, 248, 0.48)' }}
+            />
+            <motion.div
+              animate={isUnlocking ? { rotate: 360 } : { rotate: 0 }}
+              transition={isUnlocking ? { duration: 1.4, repeat: Infinity, ease: 'linear' } : {}}
+              style={{ width: 76, height: 76, borderRadius: '50%', background: 'rgba(0, 102, 204, 0.18)', border: '1px solid rgba(56, 189, 248, 0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38BDF8' }}
+            >
+              <Lock size={34} />
+            </motion.div>
           </div>
-          <h2 style={{ margin: 0, fontSize: '24px', color: 'var(--text-primary)' }}>System Locked</h2>
+          <h2 style={{ margin: 0, fontSize: '23px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.02em' }}>Workspace Locked</h2>
           
           {permissionDenied ? (
-            <div style={{ background: 'rgba(255, 87, 34, 0.1)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255, 87, 34, 0.2)' }}>
-              <p style={{ margin: 0, color: 'var(--color-deep-orange)', fontSize: '14px', lineHeight: '1.6', fontWeight: 600 }}>
+            <div style={{ background: 'rgba(239, 68, 68, 0.14)', padding: '14px', borderRadius: '14px', border: '1px solid rgba(248, 113, 113, 0.28)' }}>
+              <p style={{ margin: 0, color: '#FCA5A5', fontSize: '13.5px', lineHeight: '1.5', fontWeight: 700 }}>
                 Location Access Blocked
               </p>
-              <p style={{ margin: '8px 0 0 0', color: 'var(--text-secondary)', fontSize: '13px', lineHeight: '1.6' }}>
-                Your browser is blocking location access. Please click the lock icon (🔒) in your browser's address bar, enable Location, and then click Unlock.
+              <p style={{ margin: '6px 0 0 0', color: 'rgba(226,232,240,0.72)', fontSize: '12.5px', lineHeight: '1.55' }}>
+                Please enable Location access for Evorise Workspace in your device settings, then tap Unlock.
               </p>
             </div>
           ) : (
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '14px', lineHeight: '1.6' }}>
-              Evorise OS requires location access for security and activity tracking. Please allow location access to continue.
+            <p style={{ margin: 0, color: 'rgba(226,232,240,0.68)', fontSize: '13.5px', lineHeight: '1.6' }}>
+              Evorise OS requires location verification to keep your team session secure.
             </p>
           )}
 
-          <button 
+          <motion.button
+             whileTap={{ scale: 0.96 }}
              onClick={unlockSystem}
              disabled={isUnlocking}
-             style={{ padding: '14px 24px', background: 'linear-gradient(135deg, var(--color-ocean-blue) 0%, #004488 100%)', color: 'white', border: 'none', borderRadius: '12px', fontWeight: 600, cursor: isUnlocking ? 'wait' : 'pointer', marginTop: '10px', width: '100%', boxShadow: '0 10px 20px rgba(0, 102, 204, 0.3)', opacity: isUnlocking ? 0.7 : 1 }}
+             style={{ padding: '14px 24px', background: 'linear-gradient(135deg, #0066CC 0%, #0EA5E9 100%)', color: 'white', border: 'none', borderRadius: '14px', fontWeight: 800, fontSize: '14.5px', cursor: isUnlocking ? 'wait' : 'pointer', marginTop: '4px', width: '100%', boxShadow: '0 10px 26px rgba(0, 102, 204, 0.42)', opacity: isUnlocking ? 0.78 : 1 }}
           >
-             {isUnlocking ? "Requesting Location..." : permissionDenied ? "I have enabled it, Unlock Now" : "Grant Access & Unlock"}
-          </button>
+             {isUnlocking ? "Verifying Location..." : permissionDenied ? "Enabled — Unlock Now" : "Verify & Unlock"}
+          </motion.button>
 
           <button 
              onClick={logout}
-             style={{ background: 'transparent', border: 'none', color: 'var(--color-deep-orange)', cursor: 'pointer', fontSize: '14px', marginTop: '5px', fontWeight: 600 }}
+             style={{ background: 'transparent', border: 'none', color: '#FCA5A5', cursor: 'pointer', fontSize: '13.5px', marginTop: '2px', fontWeight: 700 }}
           >
-             Logout
+             Sign Out
           </button>
-        </div>
+        </motion.div>
       </div>
     );
   }
@@ -801,25 +832,34 @@ const App = () => {
       )}
 
       {/* ══════════════════════════════════════════════
-           MOBILE BOTTOM NAVIGATION BAR (NATIVE STYLE — auto-hides when keyboard opens)
+           MOBILE BOTTOM NAVIGATION BAR (NATIVE STYLE — morphing spring pill + auto-hide on keyboard)
           ══════════════════════════════════════════════ */}
       {isMobile && !isKeyboardOpen && (
         <nav className="mobile-bottom-nav" role="navigation" aria-label="Main navigation">
           {/* Home (Long-press -> Nova 3D AI) */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             className={`mobile-nav-tab ${activeMenu === 'dashboard' ? 'active' : ''}`}
             {...navLongPress.bind(() => window.dispatchEvent(new CustomEvent('open-nova')))}
             onClick={navLongPress.guardClick(() => mobileNavNavigate('dashboard'))}
             aria-label="Dashboard"
           >
-            <div className="mobile-nav-tab__icon-wrap">
+            <div className="mobile-nav-tab__icon-wrap" style={{ position: 'relative' }}>
+              {activeMenu === 'dashboard' && !isMobileMoreOpen && (
+                <motion.div
+                  layoutId="evo-nav-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  style={{ position: 'absolute', inset: '-3px -12px', borderRadius: 14, background: 'rgba(0, 102, 204, 0.12)', zIndex: -1 }}
+                />
+              )}
               <Home size={22} strokeWidth={activeMenu === 'dashboard' ? 2.4 : 1.9} color={activeMenu === 'dashboard' ? 'var(--blue)' : '#64748B'} />
             </div>
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'dashboard' ? 'var(--blue)' : '#64748B' }}>Home</span>
-          </button>
+          </motion.button>
 
           {/* Tasks — Tap opens EvoBoard; Tap again OR Long-Press opens EvoBoard 7-Views & Quick Task Hub! */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             className={`mobile-nav-tab ${activeMenu === 'evoboard' ? 'active' : ''}`}
             {...navLongPress.bind(() => {
               if (activeMenu !== 'evoboard') mobileNavNavigate('evoboard');
@@ -834,52 +874,83 @@ const App = () => {
             })}
             aria-label="Tasks"
           >
-            <div className={`mobile-nav-tab__icon-wrap ${badges?.evoboard > 0 ? 'animate-icon-ring' : ''}`}>
+            <div className={`mobile-nav-tab__icon-wrap ${badges?.evoboard > 0 ? 'animate-icon-ring' : ''}`} style={{ position: 'relative' }}>
+              {activeMenu === 'evoboard' && !isMobileMoreOpen && (
+                <motion.div
+                  layoutId="evo-nav-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  style={{ position: 'absolute', inset: '-3px -12px', borderRadius: 14, background: 'rgba(0, 102, 204, 0.12)', zIndex: -1 }}
+                />
+              )}
               <CheckSquare size={22} strokeWidth={activeMenu === 'evoboard' ? 2.4 : 1.9} color={activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B'} />
               {badges?.evoboard > 0 && <span className="mobile-nav-badge" style={{ background: 'var(--color-deep-orange)' }}>{badges.evoboard > 9 ? '9+' : badges.evoboard}</span>}
             </div>
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B' }}>Tasks</span>
-          </button>
+          </motion.button>
 
           {/* Chat */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             className={`mobile-nav-tab ${activeMenu === 'whatsapp' || activeMenu === 'mailbox' ? 'active' : ''}`}
             onClick={() => mobileNavNavigate('whatsapp')}
             aria-label="Chat"
           >
-            <div className={`mobile-nav-tab__icon-wrap ${badges?.whatsapp > 0 || badges?.mailbox > 0 ? 'animate-icon-ring' : ''}`}>
+            <div className={`mobile-nav-tab__icon-wrap ${badges?.whatsapp > 0 || badges?.mailbox > 0 ? 'animate-icon-ring' : ''}`} style={{ position: 'relative' }}>
+              {(activeMenu === 'whatsapp' || activeMenu === 'mailbox') && !isMobileMoreOpen && (
+                <motion.div
+                  layoutId="evo-nav-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  style={{ position: 'absolute', inset: '-3px -12px', borderRadius: 14, background: 'rgba(0, 102, 204, 0.12)', zIndex: -1 }}
+                />
+              )}
               <MessageCircle size={22} strokeWidth={activeMenu === 'whatsapp' || activeMenu === 'mailbox' ? 2.4 : 1.9} color={activeMenu === 'whatsapp' || activeMenu === 'mailbox' ? 'var(--blue)' : '#64748B'} />
               {(badges?.whatsapp > 0 || badges?.mailbox > 0) && <span className="mobile-nav-badge">{(badges?.whatsapp || 0) + (badges?.mailbox || 0) > 9 ? '9+' : (badges?.whatsapp || 0) + (badges?.mailbox || 0)}</span>}
             </div>
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'whatsapp' || activeMenu === 'mailbox' ? 'var(--blue)' : '#64748B' }}>Chat</span>
-          </button>
+          </motion.button>
 
           {/* My Day (Long-press -> + Quick Task!) */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             className={`mobile-nav-tab ${activeMenu === 'myday' ? 'active' : ''}`}
             {...navLongPress.bind(() => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })))}
             onClick={navLongPress.guardClick(() => mobileNavNavigate('myday'))}
             aria-label="My Day"
           >
-            <div className={`mobile-nav-tab__icon-wrap ${badges?.myday > 0 ? 'animate-icon-ring' : ''}`}>
+            <div className={`mobile-nav-tab__icon-wrap ${badges?.myday > 0 ? 'animate-icon-ring' : ''}`} style={{ position: 'relative' }}>
+              {activeMenu === 'myday' && !isMobileMoreOpen && (
+                <motion.div
+                  layoutId="evo-nav-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  style={{ position: 'absolute', inset: '-3px -12px', borderRadius: 14, background: 'rgba(0, 102, 204, 0.12)', zIndex: -1 }}
+                />
+              )}
               <Target size={22} strokeWidth={activeMenu === 'myday' ? 2.4 : 1.9} color={activeMenu === 'myday' ? 'var(--blue)' : '#64748B'} />
               {badges?.myday > 0 && <span className="mobile-nav-badge">{badges.myday > 9 ? '9+' : badges.myday}</span>}
             </div>
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'myday' ? 'var(--blue)' : '#64748B' }}>My Day</span>
-          </button>
+          </motion.button>
 
           {/* More */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             className={`mobile-nav-tab ${isMobileMoreOpen ? 'active' : ''}`}
             onClick={() => setIsMobileMoreOpen(prev => !prev)}
             aria-label="More"
           >
-            <div className="mobile-nav-tab__icon-wrap">
+            <div className="mobile-nav-tab__icon-wrap" style={{ position: 'relative' }}>
+              {isMobileMoreOpen && (
+                <motion.div
+                  layoutId="evo-nav-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                  style={{ position: 'absolute', inset: '-3px -12px', borderRadius: 14, background: 'rgba(0, 102, 204, 0.12)', zIndex: -1 }}
+                />
+              )}
               <MoreHorizontal size={22} strokeWidth={isMobileMoreOpen ? 2.4 : 1.9} color={isMobileMoreOpen ? 'var(--blue)' : '#64748B'} />
               {unreadCount > 0 && <span className="mobile-nav-badge" style={{ background: 'var(--color-deep-orange)' }}>{unreadCount > 99 ? '99+' : unreadCount}</span>}
             </div>
             <span className="mobile-nav-tab__label" style={{ color: isMobileMoreOpen ? 'var(--blue)' : '#64748B' }}>More</span>
-          </button>
+          </motion.button>
         </nav>
       )}
 

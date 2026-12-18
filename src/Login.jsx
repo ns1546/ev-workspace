@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { auth, googleProvider } from './firebase';
 import {
   signInWithPopup,
@@ -7,7 +8,21 @@ import {
   sendPasswordResetEmail,
 } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
-import { Mail, Lock, Eye, EyeOff, MapPin, AlertCircle, CheckCircle, ArrowLeft, Fingerprint, Trash2 } from 'lucide-react';
+import {
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  MapPin,
+  AlertCircle,
+  CheckCircle,
+  ArrowLeft,
+  Fingerprint,
+  Trash2,
+  ShieldCheck,
+  Sparkles,
+  Check,
+} from 'lucide-react';
 import { useAuth } from './contexts/AuthContext';
 import {
   getNativeBiometricStatus,
@@ -27,26 +42,47 @@ const GoogleIcon = () => (
   </svg>
 );
 
-const isMobileDevice = () => {
-  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth <= 768;
+const panelVariants = {
+  initial: { opacity: 0, x: 18, scale: 0.98 },
+  animate: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+    transition: { type: 'spring', stiffness: 420, damping: 32 },
+  },
+  exit: {
+    opacity: 0,
+    x: -18,
+    scale: 0.98,
+    transition: { duration: 0.16, ease: 'easeIn' },
+  },
 };
 
 const Login = () => {
-  const [mode, setMode] = useState('main');
+  const [mode, setMode] = useState('main'); // main | email | forgot
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [successMsg, setSuccessMsg] = useState('');
+  const [authSuccess, setAuthSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [locationStatus, setLocationStatus] = useState('idle');
-  const [animateIn, setAnimateIn] = useState(false);
   const [bioStatus, setBioStatus] = useState(() => getNativeBiometricStatus());
   const [linkFingerprint, setLinkFingerprint] = useState(true);
   const [bioLoading, setBioLoading] = useState(false);
   const navigate = useNavigate();
   const { currentUser } = useAuth();
+
+  const triggerError = (msg) => {
+    setError(msg);
+    setErrorShakeKey((k) => k + 1);
+    try {
+      navigator.vibrate?.([20, 40, 20]);
+    } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     setBioStatus(getNativeBiometricStatus());
@@ -58,14 +94,15 @@ const Login = () => {
           setError('');
           try {
             await signInWithEmailWithSync(detail.email, detail.password);
+            setAuthSuccess(true);
           } catch (err) {
-            setError(getFriendlyError(err.code));
+            triggerError(getFriendlyError(err.code));
           } finally {
             setBioLoading(false);
           }
         } else {
           setBioLoading(false);
-          if (detail.error) setError(detail.error);
+          if (detail.error) triggerError(detail.error);
         }
       } else if (detail.action === 'enroll') {
         setBioStatus(getNativeBiometricStatus());
@@ -73,16 +110,19 @@ const Login = () => {
     };
     window.addEventListener('evorise-biometric-result', onBioResult);
     return () => window.removeEventListener('evorise-biometric-result', onBioResult);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (currentUser) {
-      navigate('/', { replace: true });
+      setAuthSuccess(true);
+      const t = setTimeout(() => navigate('/', { replace: true }), 420);
+      return () => clearTimeout(t);
     }
+    return undefined;
   }, [currentUser, navigate]);
 
   useEffect(() => {
-    setTimeout(() => setAnimateIn(true), 50);
     if (navigator.geolocation) {
       setLocationStatus('requesting');
       navigator.geolocation.getCurrentPosition(
@@ -98,9 +138,17 @@ const Login = () => {
     setGoogleLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      setAuthSuccess(true);
     } catch (err) {
-      if (err.code !== 'auth/popup-closed-by-user') {
-        setError(getFriendlyError(err.code));
+      if (err.code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirErr) {
+          triggerError(getFriendlyError(redirErr.code));
+        }
+      } else if (err.code !== 'auth/popup-closed-by-user') {
+        triggerError(getFriendlyError(err.code));
       }
     } finally {
       setGoogleLoading(false);
@@ -108,24 +156,29 @@ const Login = () => {
   };
 
   const signInWithEmailWithSync = async (userEmail, userPass) => {
-    const cred = await signInWithEmailAndPassword(auth, userEmail, userPass);
+    const cred = await signInWithEmailAndPassword(auth, userEmail.trim(), userPass);
     try {
-      window.EvoriseNative?.syncNativeAuth?.(userEmail, userPass);
-    } catch (_) {}
+      window.EvoriseNative?.syncNativeAuth?.(userEmail.trim(), userPass);
+    } catch { /* ignore */ }
     return cred;
   };
 
   const handleEmailLogin = async (e) => {
     e.preventDefault();
+    if (!email.trim() || !password) {
+      triggerError('Please enter both your email and password.');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
       const cred = await signInWithEmailWithSync(email, password);
       if (bioStatus.available && linkFingerprint) {
-        enrollNativeBiometric(email, password, cred.user?.displayName || email.split('@')[0]);
+        enrollNativeBiometric(email.trim(), password, cred.user?.displayName || email.split('@')[0]);
       }
+      setAuthSuccess(true);
     } catch (err) {
-      setError(getFriendlyError(err.code));
+      triggerError(getFriendlyError(err.code));
     } finally {
       setLoading(false);
     }
@@ -137,7 +190,7 @@ const Login = () => {
     const started = authenticateNativeBiometric('Sign in to Evorise Workspace');
     if (!started) {
       setBioLoading(false);
-      setError('Fingerprint login is available in the Evorise Android app.');
+      triggerError('Fingerprint login is available in the Evorise Android app.');
     }
   };
 
@@ -149,14 +202,17 @@ const Login = () => {
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
-    if (!email) { setError('Please enter your email address first.'); return; }
+    if (!email.trim()) {
+      triggerError('Please enter your email address first.');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
-      await sendPasswordResetEmail(auth, email);
-      setSuccessMsg(`Password reset link sent to ${email}. Check your inbox!`);
+      await sendPasswordResetEmail(auth, email.trim());
+      setSuccessMsg(`Password reset link sent to ${email.trim()}. Check your inbox!`);
     } catch (err) {
-      setError(getFriendlyError(err.code));
+      triggerError(getFriendlyError(err.code));
     } finally {
       setLoading(false);
     }
@@ -167,10 +223,11 @@ const Login = () => {
       'auth/user-not-found': 'No account found with this email.',
       'auth/wrong-password': 'Incorrect password. Please try again.',
       'auth/invalid-credential': 'Invalid email or password.',
+      'auth/invalid-email': 'Please enter a valid email address.',
       'auth/too-many-requests': 'Too many failed attempts. Try again later.',
-      'auth/network-request-failed': 'Network error. Check your connection.',
-      'auth/popup-blocked': 'Popup was blocked by your browser. Please allow popups.',
-      'auth/account-exists-with-different-credential': 'An account already exists with a different sign-in method.',
+      'auth/network-request-failed': 'Network error. Check your internet connection.',
+      'auth/popup-blocked': 'Popup was blocked. Please allow popups and try again.',
+      'auth/account-exists-with-different-credential': 'Account exists with a different sign-in method.',
     };
     return map[code] || 'Authentication failed. Please try again.';
   };
@@ -181,143 +238,110 @@ const Login = () => {
     setMode(newMode);
   };
 
-  return (
-    <div style={{
-      minHeight: '100vh',
-      width: '100vw',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: 'linear-gradient(135deg, #0a0f1e 0%, #0b1a3a 40%, #0d1f4a 70%, #091529 100%)',
-      position: 'relative',
-      overflow: 'hidden',
-      fontFamily: "'Inter', 'Segoe UI', sans-serif"
-    }}>
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
-      {/* Animated background orbs */}
-      <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-        <div style={{ position: 'absolute', width: '600px', height: '600px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(11,87,208,0.18) 0%, transparent 70%)', top: '-100px', left: '-100px', animation: 'orbFloat 8s ease-in-out infinite' }} />
-        <div style={{ position: 'absolute', width: '400px', height: '400px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(26,115,232,0.14) 0%, transparent 70%)', bottom: '-80px', right: '-80px', animation: 'orbFloat 10s ease-in-out infinite reverse' }} />
-        <div style={{ position: 'absolute', width: '300px', height: '300px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(66,133,244,0.10) 0%, transparent 70%)', top: '40%', right: '20%', animation: 'orbFloat 6s ease-in-out infinite 2s' }} />
-        {/* Grid lines */}
-        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.04 }}>
+  return (
+    <div
+      style={{
+        minHeight: '100dvh',
+        width: '100vw',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'radial-gradient(circle at 20% 15%, #112a58 0%, #0a1428 48%, #060b16 100%)',
+        position: 'relative',
+        overflowY: 'auto',
+        overflowX: 'hidden',
+        padding: 'max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom))',
+        boxSizing: 'border-box',
+        fontFamily: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif",
+      }}
+    >
+      {/* Creative Living Ambient Orbs & Mesh */}
+      <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+        <motion.div
+          animate={{ x: [0, 32, -16, 0], y: [0, -24, 18, 0], scale: [1, 1.08, 0.96, 1] }}
+          transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
+          style={{
+            position: 'absolute',
+            width: 520,
+            height: 520,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(0, 102, 204, 0.28) 0%, transparent 70%)',
+            top: -140,
+            left: -120,
+            filter: 'blur(24px)',
+          }}
+        />
+        <motion.div
+          animate={{ x: [0, -28, 22, 0], y: [0, 26, -18, 0], scale: [1, 0.94, 1.1, 1] }}
+          transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+          style={{
+            position: 'absolute',
+            width: 420,
+            height: 420,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, transparent 70%)',
+            bottom: -110,
+            right: -100,
+            filter: 'blur(26px)',
+          }}
+        />
+        <motion.div
+          animate={{ opacity: [0.22, 0.45, 0.22], scale: [0.95, 1.12, 0.95] }}
+          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
+          style={{
+            position: 'absolute',
+            width: 260,
+            height: 260,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, transparent 70%)',
+            top: '38%',
+            right: '14%',
+            filter: 'blur(24px)',
+          }}
+        />
+        <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.045 }}>
           <defs>
-            <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="white" strokeWidth="0.5" />
+            <pattern id="evo-auth-grid" width="44" height="44" patternUnits="userSpaceOnUse">
+              <path d="M 44 0 L 0 0 0 44" fill="none" stroke="white" strokeWidth="0.6" />
             </pattern>
           </defs>
-          <rect width="100%" height="100%" fill="url(#grid)" />
+          <rect width="100%" height="100%" fill="url(#evo-auth-grid)" />
         </svg>
       </div>
 
       <style>{`
-        @keyframes orbFloat {
-          0%, 100% { transform: translateY(0px) scale(1); }
-          50% { transform: translateY(-30px) scale(1.05); }
-        }
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(40px) scale(0.96); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes pulse-ring {
-          0% { transform: scale(0.9); opacity: 0.7; }
-          50% { transform: scale(1.1); opacity: 0.3; }
-          100% { transform: scale(0.9); opacity: 0.7; }
-        }
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-        .login-input {
+        @keyframes evo-spin { to { transform: rotate(360deg); } }
+        .evo-auth-input {
           width: 100%;
-          padding: 14px 14px 14px 46px;
+          padding: 14px 42px 14px 44px;
           background: rgba(255,255,255,0.06);
-          border: 1px solid rgba(255,255,255,0.12);
+          border: 1px solid rgba(255,255,255,0.13);
           border-radius: 14px;
-          color: white;
+          color: #FFFFFF;
           font-size: 15px;
           outline: none;
           box-sizing: border-box;
-          transition: all 0.2s;
+          transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
           font-family: inherit;
         }
-        .login-input:focus {
-          border-color: rgba(66,133,244,0.6);
-          background: rgba(255,255,255,0.09);
-          box-shadow: 0 0 0 3px rgba(66,133,244,0.15);
+        .evo-auth-input:focus {
+          border-color: rgba(56, 189, 248, 0.75);
+          background: rgba(255,255,255,0.1);
+          box-shadow: 0 0 0 3.5px rgba(56, 189, 248, 0.16);
         }
-        .login-input::placeholder { color: rgba(255,255,255,0.35); }
-        .login-btn-primary {
-          width: 100%;
-          padding: 15px;
-          border: none;
-          border-radius: 14px;
-          background: linear-gradient(135deg, #1a73e8 0%, #0b57d0 100%);
-          color: white;
-          font-size: 15px;
+        .evo-auth-input::placeholder { color: rgba(255,255,255,0.38); }
+        .evo-auth-divider {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          color: rgba(255,255,255,0.28);
+          font-size: 11px;
           font-weight: 700;
-          cursor: pointer;
-          transition: all 0.2s;
-          font-family: inherit;
-          box-shadow: 0 8px 24px rgba(11,87,208,0.4);
+          letter-spacing: 0.09em;
         }
-        .login-btn-primary:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 12px 32px rgba(11,87,208,0.5);
-        }
-        .login-btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-        .google-btn {
-          width: 100%;
-          padding: 14px;
-          border: 1px solid rgba(255,255,255,0.15);
-          border-radius: 14px;
-          background: rgba(255,255,255,0.07);
-          color: white;
-          font-size: 15px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.2s;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 12px;
-          font-family: inherit;
-          backdrop-filter: blur(10px);
-        }
-        .google-btn:hover:not(:disabled) {
-          background: rgba(255,255,255,0.12);
-          border-color: rgba(255,255,255,0.25);
-          transform: translateY(-2px);
-          box-shadow: 0 8px 24px rgba(0,0,0,0.3);
-        }
-        .google-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .text-link {
-          background: none;
-          border: none;
-          color: rgba(100,181,246,0.9);
-          cursor: pointer;
-          font-size: 13px;
-          font-weight: 600;
-          padding: 0;
-          text-decoration: underline;
-          text-underline-offset: 3px;
-          font-family: inherit;
-          transition: color 0.2s;
-        }
-        .text-link:hover { color: #64b5f6; }
-        .divider-text {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          color: rgba(255,255,255,0.25);
-          font-size: 12px;
-          font-weight: 600;
-          letter-spacing: 0.08em;
-        }
-        .divider-text::before, .divider-text::after {
+        .evo-auth-divider::before, .evo-auth-divider::after {
           content: '';
           flex: 1;
           height: 1px;
@@ -325,238 +349,517 @@ const Login = () => {
         }
       `}</style>
 
-      {/* Card */}
-      <div style={{
-        width: '100%',
-        maxWidth: '440px',
-        margin: '16px',
-        background: 'rgba(255,255,255,0.05)',
-        border: '1px solid rgba(255,255,255,0.10)',
-        borderRadius: '28px',
-        padding: '40px 36px',
-        backdropFilter: 'blur(24px)',
-        boxShadow: '0 32px 80px rgba(0,0,0,0.5)',
-        animation: animateIn ? 'slideUp 0.5s cubic-bezier(0.22,1,0.36,1) forwards' : 'none',
-        opacity: animateIn ? 1 : 0,
-        position: 'relative',
-        zIndex: 1
-      }}>
+      {/* Main Glass Vault Card with Shake-on-Error & Spring Entrance */}
+      <motion.div
+        key={`card-${errorShakeKey}`}
+        initial={errorShakeKey === 0 ? { opacity: 0, y: 26, scale: 0.96 } : { x: 0 }}
+        animate={
+          errorShakeKey > 0
+            ? { x: [0, -10, 10, -8, 8, -4, 4, 0], opacity: 1, y: 0, scale: 1 }
+            : { opacity: 1, y: 0, scale: 1 }
+        }
+        transition={
+          errorShakeKey > 0
+            ? { duration: 0.42, ease: 'easeInOut' }
+            : { type: 'spring', stiffness: 320, damping: 28 }
+        }
+        style={{
+          width: '100%',
+          maxWidth: '420px',
+          background: 'rgba(15, 23, 42, 0.58)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: '28px',
+          padding: '32px 26px 26px',
+          backdropFilter: 'blur(26px)',
+          WebkitBackdropFilter: 'blur(26px)',
+          boxShadow: '0 32px 84px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+          position: 'relative',
+          zIndex: 2,
+          overflow: 'hidden',
+        }}
+      >
+        {/* Authenticated Success Overlay Celebration */}
+        <AnimatePresence>
+          {authSuccess && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(6, 15, 32, 0.94)',
+                backdropFilter: 'blur(12px)',
+                zIndex: 20,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 14,
+              }}
+            >
+              <motion.div
+                initial={{ scale: 0.4, rotate: -25 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+                style={{
+                  width: 74,
+                  height: 74,
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #10B981, #059669)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 0 0 12px rgba(16, 185, 129, 0.16), 0 16px 36px rgba(16, 185, 129, 0.4)',
+                }}
+              >
+                <Check size={36} color="#FFFFFF" strokeWidth={3} />
+              </motion.div>
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1 }}
+                style={{ textAlign: 'center' }}
+              >
+                <div style={{ fontSize: 19, fontWeight: 800, color: '#FFFFFF' }}>Access Granted</div>
+                <div style={{ fontSize: 13, color: '#94A3B8', marginTop: 3 }}>Entering Evorise Workspace...</div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Logo */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '32px' }}>
-          <div style={{
-            width: '72px', height: '72px', borderRadius: '20px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            marginBottom: '16px',
-            position: 'relative'
-          }}>
-            <img src="/ev_logo.png" alt="Evorise Logo" style={{ width: '100%', height: '100%', objectFit: 'contain', zIndex: 2 }} />
-            {/* Pulse ring */}
-            <div style={{ position: 'absolute', inset: '-8px', borderRadius: '28px', border: '2px solid rgba(42, 159, 175, 0.3)', animation: 'pulse-ring 2.5s ease-in-out infinite' }} />
+        {/* Creative Orbital Brand Logo */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '26px' }}>
+          <div style={{ width: 76, height: 76, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ duration: 18, repeat: Infinity, ease: 'linear' }}
+              style={{
+                position: 'absolute',
+                inset: -8,
+                borderRadius: 26,
+                border: '1.5px dashed rgba(56, 189, 248, 0.36)',
+              }}
+            />
+            <motion.div
+              animate={{ scale: [0.94, 1.12, 0.94], opacity: [0.45, 0.12, 0.45] }}
+              transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+              style={{
+                position: 'absolute',
+                inset: -14,
+                borderRadius: 30,
+                border: '1.5px solid rgba(0, 102, 204, 0.5)',
+              }}
+            />
+            <motion.div
+              whileHover={{ scale: 1.06, rotate: 4 }}
+              whileTap={{ scale: 0.94 }}
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: 20,
+                background: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid rgba(255, 255, 255, 0.15)',
+                padding: 10,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+              }}
+            >
+              <img src="/ev_logo.png" alt="Evorise Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            </motion.div>
           </div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 800, color: 'white', letterSpacing: '-0.5px' }}>EVORISE Workspace</h1>
-          <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: 'rgba(255,255,255,0.45)', fontWeight: 500 }}>
-            {mode === 'main' ? 'Sign in to continue' : mode === 'email' ? 'Sign in with email & password' : 'Reset your password'}
+
+          <h1 style={{ margin: 0, fontSize: '23px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.03em' }}>
+            EVORISE <span style={{ color: '#38BDF8' }}>Workspace</span>
+          </h1>
+          <p style={{ margin: '5px 0 0 0', fontSize: '13px', color: 'rgba(226,232,240,0.58)', fontWeight: 500 }}>
+            {mode === 'main'
+              ? 'Secure team authentication'
+              : mode === 'email'
+              ? 'Sign in with your workspace account'
+              : 'Recover your account password'}
           </p>
         </div>
 
-        {/* Error / Success Messages */}
-        {error && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: '12px', padding: '12px 14px', marginBottom: '20px', animation: 'fadeIn 0.2s ease' }}>
-            <AlertCircle size={16} color="#f87171" style={{ flexShrink: 0 }} />
-            <span style={{ color: '#f87171', fontSize: '13px', fontWeight: 500 }}>{error}</span>
-          </div>
-        )}
-        {successMsg && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: '12px', padding: '12px 14px', marginBottom: '20px', animation: 'fadeIn 0.2s ease' }}>
-            <CheckCircle size={16} color="#34d399" style={{ flexShrink: 0 }} />
-            <span style={{ color: '#34d399', fontSize: '13px', fontWeight: 500 }}>{successMsg}</span>
-          </div>
-        )}
+        {/* Animated Error / Success Alerts */}
+        <AnimatePresence mode="popLayout">
+          {error && (
+            <motion.div
+              key="auth-error"
+              initial={{ opacity: 0, y: -8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.96 }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                background: 'rgba(239,68,68,0.14)',
+                border: '1px solid rgba(248,113,113,0.32)',
+                borderRadius: '13px',
+                padding: '11px 13px',
+                marginBottom: '16px',
+              }}
+            >
+              <AlertCircle size={16} color="#F87171" style={{ flexShrink: 0 }} />
+              <span style={{ color: '#FCA5A5', fontSize: '12.5px', fontWeight: 600 }}>{error}</span>
+            </motion.div>
+          )}
+          {successMsg && (
+            <motion.div
+              key="auth-success"
+              initial={{ opacity: 0, y: -8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.96 }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                background: 'rgba(16,185,129,0.14)',
+                border: '1px solid rgba(52,211,153,0.32)',
+                borderRadius: '13px',
+                padding: '11px 13px',
+                marginBottom: '16px',
+              }}
+            >
+              <CheckCircle size={16} color="#34D399" style={{ flexShrink: 0 }} />
+              <span style={{ color: '#6EE7B7', fontSize: '12.5px', fontWeight: 600 }}>{successMsg}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* ── MAIN MODE: Fingerprint + Google + Switch to email ── */}
-        {mode === 'main' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', animation: 'fadeIn 0.3s ease' }}>
-            {bioStatus.available && bioStatus.enrolled && (
-              <div style={{ background: 'rgba(0, 102, 204, 0.16)', border: '1px solid rgba(56, 189, 248, 0.35)', borderRadius: '16px', padding: '14px' }}>
+        {/* Animated Mode Switcher Panels */}
+        <AnimatePresence mode="wait">
+          {mode === 'main' && (
+            <motion.div
+              key="mode-main"
+              variants={panelVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              {/* Biometric Vault Card with Animated Scan Beam */}
+              {bioStatus.available && bioStatus.enrolled && (
+                <div
+                  style={{
+                    background: 'rgba(0, 102, 204, 0.16)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    borderRadius: '18px',
+                    padding: '13px',
+                    position: 'relative',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    onClick={handleFingerprintLogin}
+                    disabled={bioLoading}
+                    style={{
+                      width: '100%',
+                      padding: '14px',
+                      border: 'none',
+                      borderRadius: '13px',
+                      background: 'linear-gradient(135deg, #0066CC 0%, #0EA5E9 100%)',
+                      color: '#FFFFFF',
+                      fontSize: '14.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '10px',
+                      boxShadow: '0 8px 24px rgba(0, 102, 204, 0.42)',
+                      position: 'relative',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <span style={{ position: 'relative', display: 'inline-flex' }}>
+                      <Fingerprint size={22} />
+                      {bioLoading && (
+                        <motion.span
+                          animate={{ y: [-10, 10, -10] }}
+                          transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+                          style={{
+                            position: 'absolute',
+                            left: -2,
+                            right: -2,
+                            top: '50%',
+                            height: 2,
+                            background: '#FFFFFF',
+                            boxShadow: '0 0 8px #FFFFFF',
+                          }}
+                        />
+                      )}
+                    </span>
+                    <span>{bioLoading ? 'Scanning Biometrics...' : 'Unlock with Fingerprint'}</span>
+                  </motion.button>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '9px', padding: '0 4px' }}>
+                    <span style={{ fontSize: '11.5px', color: 'rgba(226,232,240,0.75)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      Linked: {bioStatus.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleRemoveFingerprint}
+                      style={{ background: 'none', border: 'none', color: '#FCA5A5', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
+                    >
+                      <Trash2 size={12} /> Unlink
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={handleGoogleSignIn}
+                disabled={googleLoading}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  borderRadius: '14px',
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#FFFFFF',
+                  fontSize: '14.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '11px',
+                }}
+              >
+                {googleLoading ? (
+                  <div style={{ width: 19, height: 19, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#FFFFFF', borderRadius: '50%', animation: 'evo-spin 0.8s linear infinite' }} />
+                ) : (
+                  <GoogleIcon />
+                )}
+                {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
+              </motion.button>
+
+              <div className="evo-auth-divider">OR</div>
+
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => switchMode('email')}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: 'none',
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, #0066CC 0%, #004FA3 100%)',
+                  color: '#FFFFFF',
+                  fontSize: '14.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  boxShadow: '0 8px 22px rgba(0, 102, 204, 0.35)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                <Mail size={17} />
+                Sign in with Email &amp; Password
+              </motion.button>
+
+              {/* Location Verification Pill */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px', marginTop: '6px', padding: '9px 12px', borderRadius: '11px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                <MapPin size={13} color={locationStatus === 'granted' ? '#34D399' : locationStatus === 'denied' ? '#F87171' : '#38BDF8'} />
+                <span style={{ fontSize: '11.5px', fontWeight: 600, color: locationStatus === 'granted' ? '#34D399' : locationStatus === 'denied' ? '#FCA5A5' : 'rgba(226,232,240,0.6)' }}>
+                  {locationStatus === 'idle' && 'Preparing security check...'}
+                  {locationStatus === 'requesting' && 'Verifying device location...'}
+                  {locationStatus === 'granted' && 'Device location verified ✓'}
+                  {locationStatus === 'denied' && 'Location disabled — enable for full security'}
+                </span>
+              </div>
+            </motion.div>
+          )}
+
+          {mode === 'email' && (
+            <motion.form
+              key="mode-email"
+              variants={panelVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onSubmit={handleEmailLogin}
+              style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}
+            >
+              <div style={{ position: 'relative' }}>
+                <Mail size={17} color="rgba(255,255,255,0.45)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                <input
+                  className="evo-auth-input"
+                  type="email"
+                  placeholder="Work email address"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
+                {isEmailValid && (
+                  <motion.span
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    style={{ position: 'absolute', right: 13, top: '50%', transform: 'translateY(-50%)', color: '#34D399', display: 'flex' }}
+                  >
+                    <CheckCircle size={16} />
+                  </motion.span>
+                )}
+              </div>
+
+              <div style={{ position: 'relative' }}>
+                <Lock size={17} color="rgba(255,255,255,0.45)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                <input
+                  className="evo-auth-input"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
                 <button
                   type="button"
-                  onClick={handleFingerprintLogin}
-                  disabled={bioLoading}
-                  className="login-btn-primary"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'linear-gradient(135deg, #0066CC 0%, #004FA3 100%)', boxShadow: '0 8px 24px rgba(0,102,204,0.4)' }}
+                  onClick={() => setShowPassword((s) => !s)}
+                  style={{ position: 'absolute', right: '13px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.5)', display: 'flex', padding: 0 }}
                 >
-                  <Fingerprint size={22} />
-                  <span>{bioLoading ? 'Verifying Fingerprint...' : 'Sign in with Fingerprint'}</span>
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '10px', padding: '0 4px' }}>
-                  <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.72)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    Linked: {bioStatus.email}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleRemoveFingerprint}
-                    style={{ background: 'none', border: 'none', color: '#f87171', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
-                  >
-                    <Trash2 size={12} /> Unlink
-                  </button>
-                </div>
               </div>
-            )}
 
-            <button className="google-btn" onClick={handleGoogleSignIn} disabled={googleLoading}>
-              {googleLoading
-                ? <div style={{ width: '20px', height: '20px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                : <GoogleIcon />
-              }
-              {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
-            </button>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: -2 }}>
+                {bioStatus.available ? (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px', color: 'rgba(226,232,240,0.82)', cursor: 'pointer', fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={linkFingerprint}
+                      onChange={(e) => setLinkFingerprint(e.target.checked)}
+                      style={{ width: 15, height: 15, accentColor: '#0EA5E9' }}
+                    />
+                    <Fingerprint size={14} color="#38BDF8" />
+                    <span>Link Fingerprint</span>
+                  </label>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  onClick={() => switchMode('forgot')}
+                  style={{ background: 'none', border: 'none', color: '#38BDF8', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                >
+                  Forgot Password?
+                </button>
+              </div>
 
-            <div className="divider-text">OR</div>
+              <motion.button
+                type="submit"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                disabled={loading}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: 'none',
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, #0066CC 0%, #0EA5E9 100%)',
+                  color: '#FFFFFF',
+                  fontSize: '15px',
+                  fontWeight: 800,
+                  cursor: loading ? 'wait' : 'pointer',
+                  boxShadow: '0 10px 26px rgba(0, 102, 204, 0.42)',
+                  opacity: loading ? 0.78 : 1,
+                }}
+              >
+                {loading ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                    <div style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#FFFFFF', borderRadius: '50%', animation: 'evo-spin 0.8s linear infinite' }} />
+                    Authenticating...
+                  </span>
+                ) : (
+                  'Sign In'
+                )}
+              </motion.button>
 
-            <button
-              className="login-btn-primary"
-              style={{ background: 'rgba(255,255,255,0.08)', boxShadow: 'none', border: '1px solid rgba(255,255,255,0.12)', color: 'white' }}
-              onClick={() => switchMode('email')}
-            >
-              Sign in with Email & Password
-            </button>
-
-            {/* Location Status */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '8px', padding: '10px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
-              <MapPin size={14} color={locationStatus === 'granted' ? '#34d399' : locationStatus === 'denied' ? '#f87171' : '#64b5f6'} />
-              <span style={{ fontSize: '12px', fontWeight: 600, color: locationStatus === 'granted' ? '#34d399' : locationStatus === 'denied' ? '#f87171' : 'rgba(255,255,255,0.5)' }}>
-                {locationStatus === 'idle' && 'Preparing location...'}
-                {locationStatus === 'requesting' && 'Requesting your location...'}
-                {locationStatus === 'granted' && 'Location verified ✓'}
-                {locationStatus === 'denied' && 'Location access denied – some features may be limited'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* ── EMAIL MODE ── */}
-        {mode === 'email' && (
-          <form onSubmit={handleEmailLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px', animation: 'fadeIn 0.3s ease' }}>
-
-            <div style={{ position: 'relative' }}>
-              <Mail size={18} color="rgba(255,255,255,0.4)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-              <input
-                className="login-input"
-                type="email"
-                placeholder="Email address"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-                autoFocus
-              />
-            </div>
-
-            <div style={{ position: 'relative' }}>
-              <Lock size={18} color="rgba(255,255,255,0.4)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-              <input
-                className="login-input"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-                style={{ paddingRight: '48px' }}
-              />
               <button
                 type="button"
-                onClick={() => setShowPassword(s => !s)}
-                style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.45)', display: 'flex', padding: '0' }}
+                onClick={() => switchMode('main')}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: 'none', border: 'none', color: 'rgba(226,232,240,0.52)', cursor: 'pointer', fontSize: '13px', fontWeight: 600, marginTop: 2 }}
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                <ArrowLeft size={14} /> Back to sign-in options
               </button>
-            </div>
+            </motion.form>
+          )}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '-2px' }}>
-              {bioStatus.available ? (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: 'rgba(255,255,255,0.8)', cursor: 'pointer', fontWeight: 600 }}>
-                  <input
-                    type="checkbox"
-                    checked={linkFingerprint}
-                    onChange={e => setLinkFingerprint(e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: '#0066CC' }}
-                  />
-                  <Fingerprint size={15} color="#38bdf8" />
-                  <span>Enable Fingerprint Login</span>
-                </label>
-              ) : <span />}
-              <button type="button" className="text-link" onClick={() => switchMode('forgot')}>
-                Forgot Password?
+          {mode === 'forgot' && (
+            <motion.form
+              key="mode-forgot"
+              variants={panelVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onSubmit={handleForgotPassword}
+              style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+            >
+              <p style={{ margin: 0, color: 'rgba(226,232,240,0.65)', fontSize: '13.5px', lineHeight: 1.55, textAlign: 'center' }}>
+                Enter your workspace email and we will send a secure password reset link.
+              </p>
+
+              <div style={{ position: 'relative' }}>
+                <Mail size={17} color="rgba(255,255,255,0.45)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                <input
+                  className="evo-auth-input"
+                  type="email"
+                  placeholder="Your work email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <motion.button
+                type="submit"
+                whileTap={{ scale: 0.97 }}
+                disabled={loading}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  border: 'none',
+                  borderRadius: '14px',
+                  background: 'linear-gradient(135deg, #0066CC 0%, #0EA5E9 100%)',
+                  color: '#FFFFFF',
+                  fontSize: '14.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  boxShadow: '0 8px 24px rgba(0, 102, 204, 0.36)',
+                }}
+              >
+                {loading ? 'Sending Reset Link...' : 'Send Reset Link'}
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={() => switchMode('email')}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: 'none', border: 'none', color: 'rgba(226,232,240,0.52)', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}
+              >
+                <ArrowLeft size={14} /> Back to sign in
               </button>
-            </div>
+            </motion.form>
+          )}
+        </AnimatePresence>
 
-            <button type="submit" className="login-btn-primary" disabled={loading}>
-              {loading
-                ? <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-                  <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                  Signing in...
-                </span>
-                : 'Sign In'
-              }
-            </button>
-
-            <div className="divider-text">OR</div>
-
-            <button type="button" className="google-btn" onClick={handleGoogleSignIn} disabled={googleLoading}>
-              {googleLoading
-                ? <div style={{ width: '18px', height: '18px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                : <GoogleIcon />
-              }
-              {googleLoading ? 'Connecting...' : 'Use Google instead'}
-            </button>
-
-            <button type="button" onClick={() => switchMode('main')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, marginTop: '4px', fontFamily: 'inherit' }}>
-              <ArrowLeft size={14} /> Back to sign-in options
-            </button>
-          </form>
-        )}
-
-        {/* ── FORGOT PASSWORD MODE ── */}
-        {mode === 'forgot' && (
-          <form onSubmit={handleForgotPassword} style={{ display: 'flex', flexDirection: 'column', gap: '16px', animation: 'fadeIn 0.3s ease' }}>
-            <p style={{ margin: '0 0 4px 0', color: 'rgba(255,255,255,0.55)', fontSize: '14px', lineHeight: 1.6, textAlign: 'center' }}>
-              Enter your email address and we'll send you a password reset link.
-            </p>
-
-            <div style={{ position: 'relative' }}>
-              <Mail size={18} color="rgba(255,255,255,0.4)" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-              <input
-                className="login-input"
-                type="email"
-                placeholder="Your email address"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-                autoFocus
-              />
-            </div>
-
-            <button type="submit" className="login-btn-primary" disabled={loading}>
-              {loading
-                ? <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
-                  <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                  Sending Reset Link...
-                </span>
-                : 'Send Password Reset Email'
-              }
-            </button>
-
-            <button type="button" onClick={() => switchMode('email')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, fontFamily: 'inherit' }}>
-              <ArrowLeft size={14} /> Back to sign in
-            </button>
-          </form>
-        )}
-
-        {/* Footer */}
-        <p style={{ textAlign: 'center', marginTop: '28px', marginBottom: 0, fontSize: '11px', color: 'rgba(255,255,255,0.2)', fontWeight: 500, letterSpacing: '0.04em' }}>
-          EVORISE WORKSPACE • SECURE SESSION
-        </p>
-      </div>
+        {/* Encrypted Footer Badge */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 22, color: 'rgba(226,232,240,0.34)', fontSize: 11, fontWeight: 700, letterSpacing: '0.05em' }}>
+          <ShieldCheck size={13} color="#38BDF8" />
+          <span>EVORISE OS · ENCRYPTED SESSION</span>
+        </div>
+      </motion.div>
     </div>
   );
 };

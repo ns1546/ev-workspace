@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion } from 'motion/react';
 import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -175,20 +176,28 @@ const Dashboard = () => {
               </button>
             </div>
 
-            {/* 2x2 Tactile KPI Strip */}
+            {/* 2x2 Tactile KPI Strip with Staggered Spring Entrance */}
             <div className="mob-stat-strip">
               {statCards.map((s, i) => (
-                <div key={i} className="mob-stat-card" onClick={s.onClick}>
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28, delay: i * 0.045 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="mob-stat-card"
+                  onClick={s.onClick}
+                >
                   <div className="mob-stat-card__icon" style={{ background: s.bg }}>{s.icon}</div>
                   <div>
                     <div className="mob-stat-card__label">{s.label}</div>
                     <div className="mob-stat-card__value"><AnimatedCounter value={s.value} /></div>
                   </div>
-                </div>
+                </motion.div>
               ))}
             </div>
 
-            {/* Today's Progress + 7-Day Velocity Sparkline */}
+            {/* Today's Progress + Animated 7-Day Velocity Sparkline */}
             {myTasks.length > 0 && (
               <>
                 <div className="evo-mob-section-title" style={{ padding: '4px 16px 6px' }}>
@@ -203,22 +212,30 @@ const Dashboard = () => {
                     <span style={{ fontSize: 11.5, color: 'var(--evo-text-subtle, #64748B)', fontWeight: 600 }}>{pending.length} pending · {myTasks.length} total</span>
                   </div>
                   <div className="mob-progress" style={{ height: 5, marginBottom: 12 }}>
-                    <div className="mob-progress__fill" style={{
-                      width: `${Math.round((done.length / myTasks.length) * 100)}%`,
-                      background: 'linear-gradient(90deg, #0066CC, #10B981)'
-                    }} />
+                    <motion.div
+                      className="mob-progress__fill"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.round((done.length / myTasks.length) * 100)}%` }}
+                      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ background: 'linear-gradient(90deg, #0066CC, #10B981)' }}
+                    />
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, alignItems: 'end', height: 42 }}>
                     {last7Days.map((d, idx) => (
                       <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
                         <div style={{ width: '100%', maxWidth: 22, height: 24, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', background: 'var(--evo-surface-2, #F1F5F9)', borderRadius: 5, overflow: 'hidden' }}>
-                          <div style={{
-                            width: '100%',
-                            height: d.count > 0 ? `${Math.max(18, Math.round((d.count / max7) * 100))}%` : '3px',
-                            background: d.isToday ? '#0066CC' : (d.count > 0 ? '#10B981' : '#CBD5E1'),
-                            borderRadius: 5,
-                            transition: 'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
-                          }} />
+                          <motion.div
+                            initial={{ scaleY: 0 }}
+                            animate={{ scaleY: 1 }}
+                            transition={{ type: 'spring', stiffness: 360, damping: 24, delay: 0.08 + idx * 0.04 }}
+                            style={{
+                              width: '100%',
+                              height: d.count > 0 ? `${Math.max(18, Math.round((d.count / max7) * 100))}%` : '3px',
+                              background: d.isToday ? '#0066CC' : (d.count > 0 ? '#10B981' : '#CBD5E1'),
+                              borderRadius: 5,
+                              transformOrigin: 'bottom center',
+                            }}
+                          />
                         </div>
                         <span style={{ fontSize: 10, fontWeight: d.isToday ? 800 : 600, color: d.isToday ? '#0066CC' : '#94A3B8' }}>{d.day}</span>
                       </div>

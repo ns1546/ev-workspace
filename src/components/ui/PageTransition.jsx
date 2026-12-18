@@ -20,8 +20,8 @@ export function MotionPage({ pageKey, fullHeight = false, children, style = {}, 
   return (
     <motion.div
       key={pageKey}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 8, scale: 0.992 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={FAST_EASE}
       className={className}
       style={{
