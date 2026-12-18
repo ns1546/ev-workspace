@@ -18,6 +18,8 @@ import { useNotifications } from '../contexts/NotificationContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { safeDelete } from '../utils/trashService';
 import NovaMascot3D from './NovaMascot3D';
+import { formatCycle, computeRisk } from '../delivery/engine';
+import { reportStageDelay } from '../delivery/deliveryActions';
 import NovaRichMessage from './NovaRichMessage';
 import {
     dispatchNativeAlert,
@@ -536,7 +538,7 @@ EXECUTE: toolName("arg1", "arg2", "arg3")
 
 AVAILABLE TOOLS:
 1. navigate("page")
-   Valid pages: dashboard, myday, alarms, instant, evoboard, clients, calendar, meetings, whatsapp, mailbox, noticeboard, evonotes, team, linkhub, notifications, performance, reports, analytics, settings
+   Valid pages: dashboard, myday, delivery, alarms, instant, evoboard, clients, calendar, meetings, whatsapp, mailbox, noticeboard, evonotes, team, linkhub, notifications, performance, reports, analytics, settings
 2. createEvoTask("title", "priority", "dueDateYYYY-MM-DD", "assigneeNameOrSelf", "clientNameOptional")
    Creates a full task in Firestore \`tasks\` (shows in My Day & EvoBoard). Priority: High, Medium, Low.
 3. completeTask("taskTitleSubstring")
@@ -579,7 +581,13 @@ AVAILABLE TOOLS:
 20. reassignTask("taskTitleSubstring", "assigneeName")
     Reassigns a pending task to another team member and notifies them.
 21. addTaskNote("taskTitleSubstring", "progressNote")
-    Saves a work progress note on a matching task so the team sees the latest update.`;
+    Saves a work progress note on a matching task so the team sees the latest update.
+22. captureIdea("ideaText", "clientNameOptional", "revisitDateYYYY-MM-DDOptional")
+    Saves a future campaign/content idea into the Idea Vault (\`ideas\`) so it is never forgotten.
+23. deliveryStatus("clientNameOptional")
+    Checks this month's Delivery Hub status (delivered vs committed, late stages, next deadlines) for a client or the whole agency.
+24. reportDelay("deliverableTitleOrClientSubstring", "shiftDaysNumber", "reasonCategory")
+    Reports a production delay on a matching active deliverable stage, auto-replans downstream stages, and notifies the team.`;
     };
 
     const callGroqAPI = async (messagesList, maxTokens = 2600) => {
@@ -1111,6 +1119,85 @@ AVAILABLE TOOLS:
                 if (!match) return `No task matching "${args[0]}" found.`;
                 await updateDoc(doc(db, 'tasks', match.id), { submissionNotes: noteText });
                 return `Added work note to "${match.customName || match.taskName || match.title}"`;
+            }
+
+            if (name === 'captureIdea') {
+                const ideaText = (args[0] || '').trim();
+                if (!ideaText) return 'Please provide the idea text to save.';
+                const clientNeedle = (args[1] || '').toLowerCase().trim();
+                const revisitAt = (args[2] || '').trim();
+                const matchedClient = clientNeedle
+                    ? liveData.clients.find((c) => (c.name || '').toLowerCase().includes(clientNeedle))
+                    : null;
+                await addDoc(collection(db, 'ideas'), {
+                    text: ideaText,
+                    clientId: matchedClient?.id || null,
+                    clientName: matchedClient?.name || 'Agency / General',
+                    tags: ['nova'],
+                    workLink: '',
+                    revisitAt,
+                    status: revisitAt ? 'parked' : 'raw',
+                    deliverableId: null,
+                    createdBy: myUid,
+                    createdByName: myName,
+                    createdAt: Date.now(),
+                });
+                return `Saved idea to Idea Vault${matchedClient ? ` for ${matchedClient.name}` : ''}: "${ideaText}"`;
+            }
+
+            if (name === 'deliveryStatus') {
+                const clientNeedle = (args[0] || '').toLowerCase().trim();
+                const cycle = formatCycle(new Date());
+                const snap = await getDocs(query(collection(db, 'deliverables'), where('cycle', '==', cycle)));
+                let list = [];
+                snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+                if (clientNeedle) {
+                    list = list.filter((d) => (d.clientName || '').toLowerCase().includes(clientNeedle));
+                }
+                const active = list.filter((d) => d.status !== 'skipped');
+                if (active.length === 0) {
+                    return `No deliverables found for ${clientNeedle || 'this month'} (${cycle}).`;
+                }
+                const published = active.filter((d) => d.status === 'published').length;
+                const now = new Date();
+                const late = active.filter((d) => computeRisk(d, now) === 'late');
+                const latePreview = late
+                    .slice(0, 4)
+                    .map((d) => {
+                        const st = (d.stages || []).find((s) => s.key === d.currentStage);
+                        return `• ${d.clientName} — ${d.title} (${st?.label || 'Active'}, due ${st?.dueDate || d.publishDate})`;
+                    })
+                    .join('\n');
+                return `Delivery Status (${cycle}${clientNeedle ? ` · ${args[0]}` : ''}): ${published}/${active.length} published, ${late.length} late.${latePreview ? `\nLate items:\n${latePreview}` : ' Everything else is on track!'}`;
+            }
+
+            if (name === 'reportDelay') {
+                const needle = (args[0] || '').toLowerCase().trim();
+                const shiftDays = Math.max(1, parseInt(args[1], 10) || 2);
+                const category = (args[2] || 'Team member busy').trim();
+                const cycle = formatCycle(new Date());
+                const snap = await getDocs(query(collection(db, 'deliverables'), where('cycle', '==', cycle)));
+                let match = null;
+                snap.forEach((d) => {
+                    const item = { id: d.id, ...d.data() };
+                    if (item.status === 'published' || item.status === 'skipped') return;
+                    const hay = `${item.clientName || ''} ${item.title || ''}`.toLowerCase();
+                    if (!match && needle && hay.includes(needle)) match = item;
+                });
+                if (!match || !match.currentStage) {
+                    return `No active deliverable matching "${args[0]}" found in ${cycle}.`;
+                }
+                const res = await reportStageDelay({
+                    deliverable: match,
+                    stageKey: match.currentStage,
+                    shiftDays,
+                    category,
+                    reason: `Reported via Nova by ${myName}`,
+                    byUid: myUid,
+                    byName: myName,
+                    sendNotification,
+                });
+                return `Delayed "${match.clientName} — ${match.title}" by +${shiftDays}d (${category}). New publish date: ${res.newPublishDate}${res.pushesPastMonth ? ' (⚠️ spills into next month)' : ''}.`;
             }
 
             return `Unknown tool: ${name}`;

@@ -35,6 +35,7 @@ import {
 import DelayReportSheet from '../delivery/DelayReportSheet';
 import TeamLoadPanel from '../delivery/TeamLoadPanel';
 import ClientRoadmapPanel from '../delivery/ClientRoadmapPanel';
+import IdeaVaultPanel from '../delivery/IdeaVaultPanel';
 import {
   DEFAULT_OFF_CONFIG,
   DEFAULT_PIPELINE_TEMPLATES,
@@ -470,12 +471,14 @@ export default function DeliveryHub() {
         { key: 'pipeline', label: 'Pipeline' },
         { key: 'team', label: 'Team Load' },
         { key: 'roadmaps', label: 'Roadmaps' },
+        { key: 'ideas', label: 'Idea Vault' },
         { key: 'gap', label: 'Gap Report' },
       ]
     : [
         { key: 'today', label: `My Stages (${actionItems.length})` },
         { key: 'pipeline', label: 'Pipeline' },
         { key: 'team', label: 'My Availability' },
+        { key: 'ideas', label: 'Idea Vault' },
       ];
 
   const paceBadge = getPaceBadge(overallPace.status);
@@ -959,6 +962,19 @@ export default function DeliveryHub() {
             isManager={isManager}
             currentUser={currentUser}
             userData={userData}
+            onToast={showToast}
+          />
+        )}
+
+        {/* TAB 5.5: IDEA VAULT */}
+        {activeTab === 'ideas' && (
+          <IdeaVaultPanel
+            clients={clients}
+            cycle={cycle}
+            offConfig={offConfig}
+            currentUser={currentUser}
+            userData={userData}
+            isManager={isManager}
             onToast={showToast}
           />
         )}
