@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, query, onSnapshot, doc, updateDoc, deleteDoc, addDoc, writeBatch, getDocs, where } from 'firebase/firestore';
-import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info } from 'lucide-react';
+import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info, Zap, Settings } from 'lucide-react';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { safeDelete } from '../utils/trashService';
@@ -69,6 +70,8 @@ const ClientManagement = () => {
   
   const [clientServices, setClientServices] = useState([]);
   const [clientWorkflows, setClientWorkflows] = useState([]);
+  const [clientDeliverables, setClientDeliverables] = useState([]);
+  const [expandedStageIdx, setExpandedStageIdx] = useState(null);
 
   // Modal States
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
@@ -122,11 +125,14 @@ const ClientManagement = () => {
   }, []);
 
   useEffect(() => {
-    if (!activeClient) return;
+    if (!activeClient) {
+      setClientDeliverables([]);
+      return;
+    }
     const unsubServices = onSnapshot(query(collection(db, `clients/${activeClient.id}/services`)), (snapshot) => {
       const data = [];
       snapshot.forEach(doc => data.push({ id: doc.id, ...doc.data() }));
-      data.sort((a, b) => a.prioritySeq - b.prioritySeq);
+      data.sort((a, b) => (a.prioritySeq || 1) - (b.prioritySeq || 1));
       setClientServices(data);
     });
     const unsubWorkflows = onSnapshot(query(collection(db, `clients/${activeClient.id}/workflows`)), (snapshot) => {
@@ -134,7 +140,21 @@ const ClientManagement = () => {
       snapshot.forEach(doc => data.push({ id: doc.id, ...doc.data() }));
       setClientWorkflows(data);
     });
-    return () => { unsubServices(); unsubWorkflows(); };
+    const currentCycle = formatCycle(new Date());
+    const unsubDelivs = onSnapshot(
+      query(
+        collection(db, 'deliverables'),
+        where('clientId', '==', activeClient.id),
+        where('cycle', '==', currentCycle)
+      ),
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        setClientDeliverables(list);
+      },
+      () => {}
+    );
+    return () => { unsubServices(); unsubWorkflows(); unsubDelivs(); };
   }, [activeClient]);
 
   const activeClientsList = React.useMemo(
@@ -370,7 +390,19 @@ const ClientManagement = () => {
     setLoading(true);
     try {
       if (editingServiceId) {
-        await updateDoc(doc(db, `clients/${activeClient.id}/services`, editingServiceId), serviceForms[0]);
+        const edited = serviceForms[0];
+        const cleanStages = Array.isArray(edited.customStages) && edited.customStages.length > 0
+          ? edited.customStages.filter((st) => st.label && st.label.trim() !== '')
+          : null;
+        await updateDoc(doc(db, `clients/${activeClient.id}/services`, editingServiceId), {
+          name: edited.name.trim(),
+          quantity: edited.quantity,
+          cadence: edited.cadence || 'monthly',
+          templateId: edited.templateId || inferTemplateId(edited.name, adminWorkflows),
+          isAddOn: Boolean(edited.isAddOn),
+          ...(cleanStages ? { customStages: cleanStages } : {}),
+        });
+        generateMonthlyCycle(formatCycle(new Date())).catch(() => {});
       } else {
         const batch = writeBatch(db);
         const validServices = serviceForms.filter(s => s.name.trim() !== '');
@@ -385,12 +417,12 @@ const ClientManagement = () => {
             ? svc.customStages.filter((st) => st.label && st.label.trim() !== '')
             : null;
           batch.set(docRef, {
-            name: svc.name,
+            name: svc.name.trim(),
             quantity: svc.quantity,
-            prioritySeq: idx + 1,
+            prioritySeq: clientServices.length + idx + 1,
             cadence,
-            templateId: svc.templateId || inferTemplateId(svc.name),
-            isAddOn: Boolean(svc.isAddOn ?? true),
+            templateId: svc.templateId || inferTemplateId(svc.name, adminWorkflows),
+            isAddOn: Boolean(svc.isAddOn),
             ...(customStages ? { customStages } : {}),
           });
           if (cadence === 'one_time') {
@@ -720,26 +752,152 @@ const ClientManagement = () => {
               )}
             </div>
 
-            {/* Services */}
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'16px 16px 4px' }}>
-              <p className="mob-sec-hdr" style={{ padding:0, margin:0 }}>Services ({clientServices.length})</p>
-              <button onClick={() => { setServiceForms([{name:'',quantity:1,prioritySeq:1}]); setEditingServiceId(null); setIsServiceModalOpen(true); }}
-                style={{ background:'none', border:'none', color:'#007AFF', fontSize:15, fontWeight:500, cursor:'pointer' }}>+ Add</button>
+            {/* Services — Highlighted Package vs Extra Services with Live Monthly Tracking */}
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'16px 16px 8px', gap: 8 }}>
+              <p className="mob-sec-hdr" style={{ padding:0, margin:0 }}>
+                Services ({clientServices.length})
+              </p>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServiceForms([{ name: '', quantity: 1, prioritySeq: clientServices.length + 1, cadence: 'monthly', isAddOn: false }]);
+                    setEditingServiceId(null);
+                    setExpandedStageIdx(null);
+                    setIsServiceModalOpen(true);
+                  }}
+                  style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', color: '#0066CC', fontSize: 12, fontWeight: 800, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <Plus size={13} /> Package
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServiceForms([{ name: '', quantity: 1, prioritySeq: clientServices.length + 1, cadence: 'one_time', isAddOn: true }]);
+                    setEditingServiceId(null);
+                    setExpandedStageIdx(null);
+                    setIsServiceModalOpen(true);
+                  }}
+                  style={{ background: '#FFF7ED', border: '1px solid #FED7AA', color: '#EA580C', fontSize: 12, fontWeight: 800, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                >
+                  <Zap size={13} /> Extra
+                </button>
+              </div>
             </div>
-            {clientServices.length > 0 && (
-              <div className="mob-group">
-                {clientServices.map((svc, i) => (
-                  <div key={svc.id} className="mob-task-row" style={{ cursor:'default' }}>
-                    <div className="mob-task-row__body">
-                      <div className="mob-task-row__name">#{svc.prioritySeq} {svc.name}</div>
-                      <div className="mob-task-row__meta">Qty: {svc.quantity}</div>
+
+            {clientServices.length === 0 ? (
+              <div style={{ margin: '0 16px', padding: '18px 14px', borderRadius: 14, background: '#FFFFFF', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                No services assigned yet. Import a Package or tap <strong>+ Package</strong> / <strong>+ Extra</strong> above.
+              </div>
+            ) : (
+              <div style={{ padding: '0 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {clientServices.map((svc) => {
+                  const isExtra = Boolean(svc.isAddOn);
+                  const qtyNum = Math.max(1, parseInt(svc.quantity, 10) || 1);
+                  const matchingDelivs = clientDeliverables.filter(
+                    (d) => d.serviceId === svc.id || String(d.serviceName || '').toLowerCase() === String(svc.name || '').toLowerCase()
+                  );
+                  const doneCount = matchingDelivs.filter((d) => d.status === 'published').length;
+                  const totalTracked = Math.max(qtyNum, matchingDelivs.length);
+                  const pct = Math.min(100, Math.round((doneCount / totalTracked) * 100));
+                  const resolvedWf = resolveTemplateForService({
+                    serviceName: svc.name,
+                    templateId: svc.templateId,
+                    customWorkflows: adminWorkflows,
+                  });
+                  const stageCount = Array.isArray(svc.customStages) && svc.customStages.length > 0
+                    ? svc.customStages.length
+                    : (resolvedWf?.stages?.length || 0);
+
+                  return (
+                    <div
+                      key={svc.id}
+                      style={{
+                        background: '#FFFFFF',
+                        borderRadius: '16px',
+                        padding: '13px 14px',
+                        border: isExtra ? '1.5px solid #FDBA74' : '1px solid rgba(15,23,42,0.07)',
+                        boxShadow: isExtra ? '0 2px 10px rgba(234,88,12,0.08)' : '0 1px 4px rgba(15,23,42,0.04)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                            <span style={{
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              background: isExtra ? '#FFF7ED' : '#EFF6FF',
+                              color: isExtra ? '#EA580C' : '#0066CC',
+                            }}>
+                              {isExtra ? '⚡ Extra Service' : '📦 Package'}
+                            </span>
+                            <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: '#F1F5F9', color: '#475569' }}>
+                              {svc.cadence === 'one_time' ? 'One-Time' : 'Monthly'}
+                            </span>
+                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B' }}>
+                              {stageCount} steps
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>{svc.name}</div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setServiceForms([{ ...svc, isAddOn: Boolean(svc.isAddOn), cadence: svc.cadence || 'monthly' }]);
+                              setEditingServiceId(svc.id);
+                              setExpandedStageIdx(null);
+                              setIsServiceModalOpen(true);
+                            }}
+                            style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 10px', borderRadius: 8 }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (await confirm(`Remove "${svc.name}"?`)) {
+                                deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id));
+                              }
+                            }}
+                            style={{ background: '#FEF2F2', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 9px', borderRadius: 8 }}
+                          >
+                            Del
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Live Monthly Delivery Progress Bar */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                          <span style={{ fontWeight: 700, color: doneCount >= totalTracked ? '#059669' : '#334155' }}>
+                            {doneCount} / {totalTracked} delivered this month
+                          </span>
+                          <span style={{ fontWeight: 800, color: isExtra ? '#EA580C' : '#0066CC' }}>
+                            Qty: {svc.quantity}
+                          </span>
+                        </div>
+                        <div style={{ height: '6px', borderRadius: '999px', background: '#F1F5F9', overflow: 'hidden' }}>
+                          <div style={{
+                            width: `${pct}%`,
+                            height: '100%',
+                            background: doneCount >= totalTracked ? '#10B981' : isExtra ? '#F97316' : '#0066CC',
+                            borderRadius: '999px',
+                            transition: 'width 0.3s ease',
+                          }} />
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ display:'flex', alignItems:'center', gap: 6, flexShrink: 0 }}>
-                      <button onClick={(e) => { e.stopPropagation(); setServiceForms([svc]); setEditingServiceId(svc.id); setIsServiceModalOpen(true); }} style={{ background:'rgba(0,122,255,0.1)', border:'none', color:'#007AFF', cursor:'pointer', fontSize:12, fontWeight:600, padding:'4px 10px', borderRadius:8 }}>Edit</button>
-                      <button onClick={async (e) => { e.stopPropagation(); if(await confirm('Remove service?')) deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id)); }} style={{ background:'rgba(255,59,48,0.1)', border:'none', color:'#FF3B30', cursor:'pointer', fontSize:12, fontWeight:600, padding:'4px 10px', borderRadius:8 }}>Del</button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -928,67 +1086,203 @@ const ClientManagement = () => {
             </>
           )}
 
-          {isServiceModalOpen && (
-            <>
-              <div className="mob-overlay" onClick={() => setIsServiceModalOpen(false)} />
-              <div className="mob-sheet">
-                <div className="mob-sheet__nav">
-                  <button className="mob-sheet__cancel" onClick={() => setIsServiceModalOpen(false)}>Cancel</button>
-                  <span className="mob-sheet__title">{editingServiceId ? 'Edit Service' : 'Add Services'}</span>
-                  <button className="mob-sheet__confirm" onClick={handleSaveCustomService} disabled={loading}>{loading?'…':'Save'}</button>
-                </div>
-                <div className="mob-sheet__body">
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 12, paddingRight: 16 }}>
-                    {!editingServiceId && <button onClick={() => setServiceForms([...serviceForms, {name:'', quantity:'1', prioritySeq:1}])} style={{ color: '#007AFF', background: 'none', border: 'none', fontWeight: 600, fontSize: 14 }}>+ Add Row</button>}
+          {isServiceModalOpen && createPortal(
+            <div
+              onClick={() => !loading && setIsServiceModalOpen(false)}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(15,23,42,0.55)',
+                backdropFilter: 'blur(4px)',
+                zIndex: 10100,
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: '100%',
+                  maxWidth: '540px',
+                  maxHeight: '90dvh',
+                  background: '#F2F2F7',
+                  borderRadius: '24px 24px 0 0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                  boxShadow: '0 -12px 42px rgba(15,23,42,0.28)',
+                }}
+              >
+                {/* Clean Header (above Nova, zero clipping) */}
+                <div style={{ background: '#FFFFFF', padding: '10px 16px 12px', borderBottom: '0.5px solid #E2E8F0', flexShrink: 0 }}>
+                  <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+                        {editingServiceId ? 'Edit Client Service' : 'Add Client Service'}
+                      </div>
+                      <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B' }}>
+                        {activeClient?.name} · Package or Extra Service
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsServiceModalOpen(false)}
+                      style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                    >
+                      <X size={16} />
+                    </button>
                   </div>
-                  <div className="mob-form-group" style={{ background: 'transparent', padding: '0 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {serviceForms.map((svc, idx) => {
-                      const resolvedWf = resolveTemplateForService({
-                        serviceName: svc.name,
-                        templateId: svc.templateId,
+                </div>
+
+                {/* Scrollable Body */}
+                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(32px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {serviceForms.map((svc, idx) => {
+                    const resolvedWf = resolveTemplateForService({
+                      serviceName: svc.name,
+                      templateId: svc.templateId,
+                      customWorkflows: adminWorkflows,
+                    });
+                    const tplId = resolvedWf.id;
+                    const stages = Array.isArray(svc.customStages) && svc.customStages.length > 0
+                      ? svc.customStages
+                      : (resolvedWf.stages || getTemplateById(tplId, adminWorkflows).stages).map((s, si) => ({
+                          key: s.key || `stage_${si + 1}`,
+                          label: s.label,
+                          durationDays: s.durationDays || 1,
+                          ownerId: s.defaultOwnerId || s.ownerId || '',
+                          needsVerify: Boolean(s.needsVerify),
+                        }));
+                    const isStageExpanded = expandedStageIdx === idx;
+                    const qtyVal = Math.max(1, parseInt(svc.quantity, 10) || 1);
+
+                    const updateSvc = (patch) => {
+                      const next = [...serviceForms];
+                      next[idx] = { ...next[idx], ...patch };
+                      setServiceForms(next);
+                    };
+
+                    const pickExistingAgencyService = (svcItem) => {
+                      const wf = resolveTemplateForService({
+                        serviceName: svcItem.name,
                         customWorkflows: adminWorkflows,
                       });
-                      const tplId = resolvedWf.id;
-                      const stages = Array.isArray(svc.customStages)
-                        ? svc.customStages
-                        : (resolvedWf.stages || getTemplateById(tplId, adminWorkflows).stages).map((s, si) => ({
-                            key: s.key || `stage_${si + 1}`,
-                            label: s.label,
-                            durationDays: s.durationDays || 1,
-                            ownerId: s.defaultOwnerId || s.ownerId || '',
-                            needsVerify: Boolean(s.needsVerify),
-                          }));
+                      updateSvc({
+                        name: svcItem.name,
+                        templateId: wf.id,
+                        customStages: (wf.stages || []).map((s, si) => ({
+                          key: s.key || `stage_${si + 1}`,
+                          label: s.label,
+                          durationDays: s.durationDays || 1,
+                          ownerId: s.defaultOwnerId || s.ownerId || '',
+                          needsVerify: Boolean(s.needsVerify),
+                        })),
+                      });
+                    };
 
-                      const updateSvc = (patch) => {
-                        const next = [...serviceForms];
-                        next[idx] = { ...next[idx], ...patch };
-                        setServiceForms(next);
-                      };
+                    return (
+                      <div key={idx} style={{ background: '#FFFFFF', borderRadius: '18px', padding: '14px', border: '1px solid rgba(15,23,42,0.07)', boxShadow: '0 2px 8px rgba(15,23,42,0.04)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {/* Row header when adding multiple */}
+                        {serviceForms.length > 1 && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC' }}>Service #{idx + 1}</span>
+                            <button
+                              type="button"
+                              onClick={() => setServiceForms(serviceForms.filter((_, i) => i !== idx))}
+                              style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '8px', padding: '4px 8px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        )}
 
-                      const pickExistingAgencyService = (svcItem) => {
-                        const wf = resolveTemplateForService({
-                          serviceName: svcItem.name,
-                          customWorkflows: adminWorkflows,
-                        });
-                        updateSvc({
-                          name: svcItem.name,
-                          templateId: wf.id,
-                          customStages: (wf.stages || []).map((s, si) => ({
-                            key: s.key || `stage_${si + 1}`,
-                            label: s.label,
-                            durationDays: s.durationDays || 1,
-                            ownerId: s.defaultOwnerId || s.ownerId || '',
-                            needsVerify: Boolean(s.needsVerify),
-                          })),
-                        });
-                      };
+                        {/* 1. Package vs Extra Service Highlight Switcher */}
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>
+                            1. Service Type
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F1F5F9', padding: '4px', borderRadius: '12px' }}>
+                            <button
+                              type="button"
+                              onClick={() => updateSvc({ isAddOn: false })}
+                              style={{
+                                padding: '9px 8px',
+                                borderRadius: '9px',
+                                border: 'none',
+                                background: !svc.isAddOn ? '#FFFFFF' : 'transparent',
+                                color: !svc.isAddOn ? '#0066CC' : '#64748B',
+                                boxShadow: !svc.isAddOn ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                                fontSize: '12.5px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              📦 Package Service
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateSvc({ isAddOn: true })}
+                              style={{
+                                padding: '9px 8px',
+                                borderRadius: '9px',
+                                border: 'none',
+                                background: svc.isAddOn ? '#FFFFFF' : 'transparent',
+                                color: svc.isAddOn ? '#EA580C' : '#64748B',
+                                boxShadow: svc.isAddOn ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                                fontSize: '12.5px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ⚡ Extra / Add-On
+                            </button>
+                          </div>
+                        </div>
 
-                      return (
-                        <div key={idx} style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px', boxShadow: '0 1px 4px rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                          {/* 1-tap quick-pick from ALL services your agency provides */}
+                        {/* 2. Service Name (Full-Width Free Typing + Quick-Pick Chips) */}
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>
+                            2. Service Name (Type Custom or Tap Quick-Pick)
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Type any service name (e.g. Facebook Reels, Logo, SEO)..."
+                            value={svc.name || ''}
+                            onChange={(e) => {
+                              const nextName = e.target.value;
+                              const wf = resolveTemplateForService({
+                                serviceName: nextName,
+                                customWorkflows: adminWorkflows,
+                              });
+                              updateSvc({
+                                name: nextName,
+                                templateId: wf.id,
+                                customStages: (wf.stages || []).map((s, si) => ({
+                                  key: s.key || `stage_${si + 1}`,
+                                  label: s.label,
+                                  durationDays: s.durationDays || 1,
+                                  ownerId: s.defaultOwnerId || s.ownerId || '',
+                                  needsVerify: Boolean(s.needsVerify),
+                                })),
+                              });
+                            }}
+                            style={{
+                              width: '100%',
+                              boxSizing: 'border-box',
+                              padding: '11px 13px',
+                              borderRadius: '11px',
+                              border: '1.5px solid #CBD5E1',
+                              background: '#F8FAFC',
+                              fontSize: '15px',
+                              fontWeight: 700,
+                              color: '#0F172A',
+                              outline: 'none',
+                            }}
+                          />
                           {agencyServices.length > 0 && (
-                            <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px', scrollbarWidth: 'none' }}>
-                              {agencyServices.map((agSvc) => {
+                            <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: '8px', paddingBottom: '2px', scrollbarWidth: 'none' }}>
+                              {agencyServices.slice(0, 18).map((agSvc) => {
                                 const selected = String(svc.name || '').trim().toLowerCase() === agSvc.key;
                                 return (
                                   <button
@@ -1013,82 +1307,196 @@ const ClientManagement = () => {
                               })}
                             </div>
                           )}
+                        </div>
 
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                            <input
-                              placeholder="Service Name (or tap chip above)"
-                              value={svc.name}
-                              onChange={e => {
-                                const nextName = e.target.value;
-                                const wf = resolveTemplateForService({
-                                  serviceName: nextName,
-                                  customWorkflows: adminWorkflows,
-                                });
-                                updateSvc({
-                                  name: nextName,
-                                  templateId: wf.id,
-                                  customStages: (wf.stages || []).map((s, si) => ({
-                                    key: s.key || `stage_${si + 1}`,
-                                    label: s.label,
-                                    durationDays: s.durationDays || 1,
-                                    ownerId: s.defaultOwnerId || s.ownerId || '',
-                                    needsVerify: Boolean(s.needsVerify),
-                                  })),
-                                });
-                              }}
-                              style={{ flex: 1, padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: 14.5, fontWeight: 700 }}
-                            />
-                            <input
-                              type="number"
-                              min="1"
-                              placeholder="Qty"
-                              value={svc.quantity}
-                              onChange={e => updateSvc({ quantity: e.target.value })}
-                              style={{ width: 64, padding: '10px 8px', borderRadius: '10px', border: '1px solid #CBD5E1', textAlign: 'center', fontSize: 14.5, fontWeight: 700 }}
-                            />
-                            {!editingServiceId && serviceForms.length > 1 && (
-                              <button type="button" onClick={() => setServiceForms(serviceForms.filter((_, i) => i !== idx))} style={{ color: '#FF3B30', background: '#FEF2F2', border: 'none', borderRadius: '9px', padding: 8 }}><X size={16}/></button>
-                            )}
+                        {/* 3. Quantity Stepper + Frequency Toggle (Zero Truncation!) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '10px' }}>
+                          <div>
+                            <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>
+                              3. Quantity
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #CBD5E1', borderRadius: '11px', background: '#F8FAFC', overflow: 'hidden', height: '42px' }}>
+                              <button
+                                type="button"
+                                onClick={() => updateSvc({ quantity: Math.max(1, qtyVal - 1) })}
+                                style={{ width: '38px', height: '100%', border: 'none', background: '#FFFFFF', color: '#0F172A', fontSize: '18px', fontWeight: 800, cursor: 'pointer' }}
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                min="1"
+                                value={svc.quantity}
+                                onChange={(e) => updateSvc({ quantity: e.target.value })}
+                                style={{ flex: 1, minWidth: 0, width: '100%', height: '100%', border: 'none', background: 'transparent', textAlign: 'center', fontSize: '15px', fontWeight: 800, color: '#0F172A', outline: 'none' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateSvc({ quantity: qtyVal + 1 })}
+                                style={{ width: '38px', height: '100%', border: 'none', background: '#FFFFFF', color: '#0066CC', fontSize: '18px', fontWeight: 800, cursor: 'pointer' }}
+                              >
+                                +
+                              </button>
+                            </div>
                           </div>
 
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <select
-                              value={svc.cadence || 'monthly'}
-                              onChange={(e) => updateSvc({ cadence: e.target.value })}
-                              style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: 13, fontWeight: 600, background: '#F8FAFC' }}
+                          <div>
+                            <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '6px' }}>
+                              4. Frequency
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', background: '#F1F5F9', padding: '4px', borderRadius: '11px', height: '42px', boxSizing: 'border-box' }}>
+                              <button
+                                type="button"
+                                onClick={() => updateSvc({ cadence: 'monthly' })}
+                                style={{
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  background: (svc.cadence || 'monthly') === 'monthly' ? '#FFFFFF' : 'transparent',
+                                  color: (svc.cadence || 'monthly') === 'monthly' ? '#0066CC' : '#64748B',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Monthly
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateSvc({ cadence: 'one_time' })}
+                                style={{
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  background: svc.cadence === 'one_time' ? '#FFFFFF' : 'transparent',
+                                  color: svc.cadence === 'one_time' ? '#0066CC' : '#64748B',
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                One-Time
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 4. Common Stage Flow Selector */}
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
+                              5. Step-by-Step Workflow
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => window.dispatchEvent(new CustomEvent('open-service-stage-manager'))}
+                              style={{ border: 'none', background: '#F5F3FF', color: '#6D28D9', borderRadius: '7px', padding: '4px 8px', fontSize: '11px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
                             >
-                              <option value="monthly">Monthly Recurring</option>
-                              <option value="one_time">One-Time Service</option>
-                            </select>
-                            <select
-                              value={tplId}
-                              onChange={(e) => {
-                                const nextTpl = getTemplateById(e.target.value, adminWorkflows);
-                                updateSvc({
-                                  templateId: e.target.value,
-                                  customStages: nextTpl.stages.map((s, si) => ({
-                                    key: s.key || `stage_${si + 1}`,
-                                    label: s.label,
-                                    durationDays: s.durationDays || 1,
-                                    ownerId: s.defaultOwnerId || s.ownerId || '',
-                                    needsVerify: Boolean(s.needsVerify),
-                                  })),
-                                });
-                              }}
-                              style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: 13, fontWeight: 600, background: '#F8FAFC' }}
-                            >
-                              {(adminWorkflows.length > 0 ? adminWorkflows : DEFAULT_PIPELINE_TEMPLATES).map((t) => (
-                                <option key={t.id} value={t.id}>{t.name}</option>
+                              <Settings size={11} /> Edit Flows
+                            </button>
+                          </div>
+                          <select
+                            value={tplId}
+                            onChange={(e) => {
+                              const nextTpl = getTemplateById(e.target.value, adminWorkflows);
+                              updateSvc({
+                                templateId: e.target.value,
+                                customStages: nextTpl.stages.map((s, si) => ({
+                                  key: s.key || `stage_${si + 1}`,
+                                  label: s.label,
+                                  durationDays: s.durationDays || 1,
+                                  ownerId: s.defaultOwnerId || s.ownerId || '',
+                                  needsVerify: Boolean(s.needsVerify),
+                                })),
+                              });
+                            }}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: '11px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}
+                          >
+                            {(adminWorkflows.length > 0 ? adminWorkflows : DEFAULT_PIPELINE_TEMPLATES).map((t) => (
+                              <option key={t.id} value={t.id}>{t.name} ({t.stages?.length || 0} steps)</option>
+                            ))}
+                          </select>
+
+                          {/* Clean Visual Preview of Steps */}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px', marginTop: '8px' }}>
+                            {stages.map((st, sIdx) => (
+                              <React.Fragment key={st.key || sIdx}>
+                                <span style={{ padding: '4px 8px', borderRadius: '8px', background: '#F1F5F9', color: '#1E293B', fontSize: '11.5px', fontWeight: 700 }}>
+                                  {sIdx + 1}. {st.label}
+                                </span>
+                                {sIdx < stages.length - 1 && <span style={{ color: '#94A3B8', fontSize: '11px', fontWeight: 800 }}>→</span>}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Collapsible Customize Steps & Team (Clean Stacked Cards — Zero Squish!) */}
+                        <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedStageIdx(isStageExpanded ? null : idx)}
+                            style={{
+                              width: '100%',
+                              padding: '8px 10px',
+                              borderRadius: '10px',
+                              border: '1px solid #E2E8F0',
+                              background: '#F8FAFC',
+                              color: '#334155',
+                              fontSize: '12.5px',
+                              fontWeight: 800,
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span>Customize Steps &amp; Assign Team ({stages.length} steps)</span>
+                            {isStageExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                          </button>
+
+                          {isStageExpanded && (
+                            <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              {stages.map((st, sIdx) => (
+                                <div key={st.key || sIdx} style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                                    <span style={{ width: 22, height: 22, borderRadius: '50%', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                      {sIdx + 1}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={st.label}
+                                      placeholder="Step name (e.g. Video Shoot)"
+                                      onChange={(e) => {
+                                        const nextSt = stages.map((x, xi) => (xi === sIdx ? { ...x, label: e.target.value } : x));
+                                        updateSvc({ customStages: nextSt });
+                                      }}
+                                      style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}
+                                    />
+                                    {stages.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => updateSvc({ customStages: stages.filter((_, xi) => xi !== sIdx) })}
+                                        style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '8px', padding: '7px', cursor: 'pointer', display: 'flex' }}
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <select
+                                    value={st.ownerId || ''}
+                                    onChange={(e) => {
+                                      const nextSt = stages.map((x, xi) => (xi === sIdx ? { ...x, ownerId: e.target.value } : x));
+                                      updateSvc({ customStages: nextSt });
+                                    }}
+                                    style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '13px', fontWeight: 600, color: st.ownerId ? '#0066CC' : '#64748B' }}
+                                  >
+                                    <option value="">Assign Teammate: Anyone (optional)</option>
+                                    {teamUsers.map((u) => (
+                                      <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                                    ))}
+                                  </select>
+                                </div>
                               ))}
-                            </select>
-                          </div>
 
-                          {/* Admin Custom Stages & Per-Stage Owner Assignment */}
-                          <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
-                                Stages &amp; Owners ({stages.length})
-                              </span>
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1099,57 +1507,67 @@ const ClientManagement = () => {
                                     ],
                                   })
                                 }
-                                style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: '7px', padding: '4px 8px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                                style={{ padding: '9px', borderRadius: '10px', border: '1px dashed #93C5FD', background: '#EFF6FF', color: '#0066CC', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer' }}
                               >
-                                + Add Stage
+                                + Add Another Step
                               </button>
                             </div>
-                            {stages.map((st, sIdx) => (
-                              <div key={st.key || sIdx} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                                <span style={{ fontSize: '11px', fontWeight: 800, color: '#94A3B8', width: '16px' }}>{sIdx + 1}.</span>
-                                <input
-                                  type="text"
-                                  value={st.label}
-                                  placeholder="Stage name"
-                                  onChange={(e) => {
-                                    const nextSt = stages.map((x, xi) => (xi === sIdx ? { ...x, label: e.target.value } : x));
-                                    updateSvc({ customStages: nextSt });
-                                  }}
-                                  style={{ flex: 1, minWidth: 0, padding: '7px 9px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12.5px', fontWeight: 600 }}
-                                />
-                                <select
-                                  value={st.ownerId || ''}
-                                  onChange={(e) => {
-                                    const nextSt = stages.map((x, xi) => (xi === sIdx ? { ...x, ownerId: e.target.value } : x));
-                                    updateSvc({ customStages: nextSt });
-                                  }}
-                                  style={{ width: '110px', padding: '7px 6px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px', background: '#FFFFFF' }}
-                                >
-                                  <option value="">Owner...</option>
-                                  {teamUsers.map((u) => (
-                                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                                  ))}
-                                </select>
-                                {stages.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => updateSvc({ customStages: stages.filter((_, xi) => xi !== sIdx) })}
-                                    style={{ background: 'none', border: 'none', color: '#DC2626', padding: '4px', cursor: 'pointer' }}
-                                  >
-                                    <X size={14} />
-                                  </button>
-                                )}
-                              </div>
-                            ))}
-                          </div>
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
-                  <div className="mob-spacer-lg" />
+                      </div>
+                    );
+                  })}
+
+                  {!editingServiceId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setServiceForms([
+                          ...serviceForms,
+                          { name: '', quantity: 1, prioritySeq: clientServices.length + serviceForms.length + 1, cadence: 'monthly', isAddOn: false },
+                        ])
+                      }
+                      style={{
+                        width: '100%',
+                        padding: '11px',
+                        borderRadius: '12px',
+                        border: '1.5px dashed #CBD5E1',
+                        background: '#FFFFFF',
+                        color: '#0066CC',
+                        fontSize: '13.5px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      + Add Another Service Row
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={loading || !serviceForms.some((s) => String(s.name || '').trim())}
+                    onClick={handleSaveCustomService}
+                    style={{
+                      width: '100%',
+                      padding: '14px',
+                      borderRadius: '14px',
+                      border: 'none',
+                      background: !serviceForms.some((s) => String(s.name || '').trim())
+                        ? '#94A3B8'
+                        : 'linear-gradient(135deg, #0066CC, #0052A3)',
+                      color: '#FFFFFF',
+                      fontSize: '15px',
+                      fontWeight: 800,
+                      cursor: loading ? 'not-allowed' : 'pointer',
+                      boxShadow: '0 6px 18px rgba(0,102,204,0.25)',
+                    }}
+                  >
+                    {loading ? 'Saving...' : editingServiceId ? 'Save Changes' : 'Save Service'}
+                  </button>
                 </div>
               </div>
-            </>
+            </div>,
+            document.body
           )}
 
           {isWorkflowModalOpen && (

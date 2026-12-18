@@ -744,9 +744,13 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                         <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {deliverable.clientName}
                         </span>
-                        {deliverable.isAddOn && (
-                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#7C3AED', background: '#F3E8FF', padding: '2px 6px', borderRadius: '6px', flexShrink: 0 }}>
-                            ADD-ON
+                        {deliverable.isAddOn ? (
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#EA580C', background: '#FFF7ED', border: '1px solid #FED7AA', padding: '2px 7px', borderRadius: '999px', flexShrink: 0 }}>
+                            ⚡ Extra
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#0066CC', background: '#EFF6FF', padding: '2px 7px', borderRadius: '999px', flexShrink: 0 }}>
+                            📦 Package
                           </span>
                         )}
                       </div>
