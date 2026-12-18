@@ -95,12 +95,35 @@ export default function DeliverySyncService() {
       (snap) => {
         snap.forEach((tDoc) => {
           const t = tDoc.data();
-          if (t.status !== 'Done' && t.status !== 'Completed') return;
           if (!t.deliverableId || !t.stageKey) return;
           const deliv = deliverablesMap.get(t.deliverableId);
           if (!deliv) return;
           const stage = (deliv.stages || []).find((s) => s.key === t.stageKey);
-          if (!stage || stage.status === 'done' || stage.status === 'skipped') return;
+          if (!stage) return;
+
+          // Sync assignee changes made inside EvoBoard back to Delivery Hub stage
+          const taskOwner = t.assigneeId || null;
+          const stageOwner = stage.ownerId || null;
+          if (isManagerOrAdmin && taskOwner !== stageOwner && stage.status !== 'done' && stage.status !== 'skipped') {
+            const assignGuard = `assign_${deliv.id}_${t.stageKey}_${taskOwner}`;
+            if (!processingTasksRef.current.has(assignGuard)) {
+              processingTasksRef.current.add(assignGuard);
+              const nextStages = (deliv.stages || []).map((s) =>
+                s.key === t.stageKey ? { ...s, ownerId: taskOwner } : s
+              );
+              updateDoc(doc(db, 'deliverables', deliv.id), {
+                stages: nextStages,
+                updatedAt: Date.now(),
+              })
+                .catch(() => {})
+                .finally(() => {
+                  setTimeout(() => processingTasksRef.current.delete(assignGuard), 3000);
+                });
+            }
+          }
+
+          if (t.status !== 'Done' && t.status !== 'Completed') return;
+          if (stage.status === 'done' || stage.status === 'skipped') return;
 
           const guardKey = `${deliv.id}_${t.stageKey}`;
           if (processingTasksRef.current.has(guardKey)) return;
