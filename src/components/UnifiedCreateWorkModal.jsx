@@ -1,15 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { addDoc, collection, onSnapshot } from 'firebase/firestore';
-import { CheckCircle2, Flame, Layers, Plus, Trash2, User, X, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Layers,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  User,
+  X,
+  Zap,
+} from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { isUserAdmin } from '../utils/permissions';
-import { getTemplateById } from '../delivery/templates';
+import { getTemplateById, normalizeServiceKey } from '../delivery/templates';
 import { formatCycle, toDateStr } from '../delivery/engine';
 import { createAddOnDeliverable } from '../delivery/deliveryActions';
+import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows';
 import AutoGrowTextarea from './AutoGrowTextarea';
 
 function addDaysStr(days) {
@@ -19,11 +33,10 @@ function addDaysStr(days) {
 }
 
 /**
- * UnifiedCreateWorkModal — ONE single, ultra-simple "+ Give Work" sheet used across the entire app
- * (Top `+`, Home `+ Give Work`, EvoBoard `+`, Monthly `+ Add`).
- * Supports:
- *   1. Single Task (1 person — goes directly to tasks -> My Day + Tasks board)
- *   2. Step-by-Step Work (Multi-stage, e.g. Shoot -> Edit -> Post -> goes to deliverables + assignee's My Day)
+ * UnifiedCreateWorkModal — ONE single, ultra-simple "+ Give Work" sheet used across the entire app.
+ *   1. Single Task (1 Person)
+ *   2. Step-by-Step Team — driven dynamically by ALL services your agency provides
+ *      (client's own package services + all agency services & Admin-created common stage flows).
  */
 export default function UnifiedCreateWorkModal() {
   const { currentUser, userData } = useAuth();
@@ -35,24 +48,39 @@ export default function UnifiedCreateWorkModal() {
 
   const [isOpen, setIsOpen] = useState(false);
   const [workMode, setWorkMode] = useState('single'); // 'single' | 'steps'
-  const [clients, setClients] = useState([]);
   const [users, setUsers] = useState([]);
+
+  const {
+    workflows,
+    agencyServices,
+    clients,
+    clientServicesMap,
+    getStagesForService,
+  } = useAgencyServiceWorkflows(true);
 
   // Shared fields
   const [clientId, setClientId] = useState('');
   const [title, setTitle] = useState('');
+  const [autoFilledTitle, setAutoFilledTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [duePreset, setDuePreset] = useState('today'); // 'today' | 'tomorrow' | '3days' | 'flexible' | 'custom'
   const [dueDate, setDueDate] = useState(() => toDateStr(new Date()));
-  const [priority, setPriority] = useState('Medium'); // 'Medium' | 'High'
+  const [priority, setPriority] = useState('Medium');
 
   // Single task assignee
   const [assigneeId, setAssigneeId] = useState('');
 
-  // Step-by-step fields
-  const [templateId, setTemplateId] = useState('video');
+  // Step-by-step service & stage fields
+  const [selectedServiceName, setSelectedServiceName] = useState('');
+  const [activeWorkflowName, setActiveWorkflowName] = useState('');
+  const [templateId, setTemplateId] = useState('graphic');
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [showAllServices, setShowAllServices] = useState(false);
   const [steps, setSteps] = useState(() =>
-    (getTemplateById('video')?.stages || []).map((s) => ({ ...s, ownerId: '' }))
+    (getTemplateById('graphic')?.stages || []).map((s) => ({
+      ...s,
+      ownerId: s.defaultOwnerId || '',
+    }))
   );
   const [newStepName, setNewStepName] = useState('');
 
@@ -62,45 +90,54 @@ export default function UnifiedCreateWorkModal() {
 
   useEffect(() => {
     if (!currentUser?.uid) return;
-    const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
-      const list = [];
-      snap.forEach((d) => {
-        const data = d.data();
-        if (data.status !== 'Closed') list.push({ id: d.id, ...data });
-      });
-      list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-      setClients(list);
-    });
     const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
       const list = [];
       snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
       list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
       setUsers(list);
     });
-    return () => {
-      unsubClients();
-      unsubUsers();
-    };
+    return () => unsubUsers();
   }, [currentUser?.uid]);
 
-  const applyTemplate = (tplId) => {
-    setTemplateId(tplId);
-    const tpl = getTemplateById(tplId);
-    setSteps((tpl?.stages || []).map((s) => ({ ...s, ownerId: '' })));
+  const selectServiceForSteps = (svcName, forClientId = clientId) => {
+    setSelectedServiceName(svcName);
+    const resolved = getStagesForService(svcName, forClientId);
+    setTemplateId(resolved.templateId);
+    setActiveWorkflowName(resolved.workflowName);
+    setSteps(resolved.stages);
+
+    // Pre-fill title if empty or previously auto-filled from another service chip
+    setTitle((prev) => {
+      if (!prev.trim() || prev.trim() === autoFilledTitle) {
+        setAutoFilledTitle(svcName);
+        return svcName;
+      }
+      return prev;
+    });
   };
 
   useEffect(() => {
     const onOpen = (e) => {
       const detail = e?.detail || {};
+      const nextClientId = detail.clientId || '';
       setWorkMode(detail.mode === 'steps' ? 'steps' : 'single');
-      setClientId(detail.clientId || '');
+      setClientId(nextClientId);
       setTitle(detail.title || '');
+      setAutoFilledTitle('');
       setNotes('');
+      setServiceSearch('');
+      setShowAllServices(false);
       setPriority('Medium');
       if (detail.mode === 'steps') {
         setDuePreset('3days');
         setDueDate(addDaysStr(3));
-        applyTemplate(detail.templateId || 'video');
+        const clientSvcs = nextClientId ? clientServicesMap[nextClientId] || [] : [];
+        const initialSvc =
+          detail.serviceName ||
+          clientSvcs[0]?.name ||
+          agencyServices[0]?.name ||
+          'Graphics';
+        selectServiceForSteps(initialSvc, nextClientId);
       } else {
         setDuePreset('today');
         setDueDate(toDateStr(new Date()));
@@ -110,7 +147,8 @@ export default function UnifiedCreateWorkModal() {
     };
     window.addEventListener('open-give-work', onOpen);
     return () => window.removeEventListener('open-give-work', onOpen);
-  }, [canAssignOthers, currentUser?.uid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAssignOthers, currentUser?.uid, agencyServices.length]);
 
   const selectDuePreset = (preset) => {
     setDuePreset(preset);
@@ -124,6 +162,49 @@ export default function UnifiedCreateWorkModal() {
     () => clients.find((c) => c.id === clientId) || null,
     [clients, clientId]
   );
+
+  // Ordered service options: selected client's package services FIRST, then all other agency services
+  const orderedServiceOptions = useMemo(() => {
+    const clientSvcs = clientId ? clientServicesMap[clientId] || [] : [];
+    const clientKeys = new Set();
+    const clientItems = [];
+
+    clientSvcs.forEach((s) => {
+      const clean = String(s.name || '').trim();
+      const key = normalizeServiceKey(clean);
+      if (clean && !clientKeys.has(key)) {
+        clientKeys.add(key);
+        const resolved = getStagesForService(clean, clientId);
+        clientItems.push({
+          key,
+          name: clean,
+          isClientService: true,
+          workflowName: resolved.workflowName,
+          stepCount: resolved.stages.length,
+        });
+      }
+    });
+
+    const otherItems = agencyServices
+      .filter((s) => !clientKeys.has(s.key))
+      .map((s) => ({
+        key: s.key,
+        name: s.name,
+        isClientService: false,
+        workflowName: s.workflowName,
+        stepCount: (s.stages || []).length,
+      }));
+
+    const combined = [...clientItems, ...otherItems];
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return combined;
+    return combined.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        String(item.workflowName || '').toLowerCase().includes(q)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId, clientServicesMap, agencyServices, serviceSearch, workflows]);
 
   const showQuickToast = (msg) => {
     setToast(msg);
@@ -209,7 +290,7 @@ export default function UnifiedCreateWorkModal() {
         const created = await createAddOnDeliverable({
           client: selectedClient || { id: 'internal', name: 'Internal / Office' },
           title: cleanTitle,
-          serviceName: cleanTitle,
+          serviceName: selectedServiceName || cleanTitle,
           templateId,
           customStages,
           cycle: pubDate.slice(0, 7) || formatCycle(new Date()),
@@ -233,7 +314,7 @@ export default function UnifiedCreateWorkModal() {
         logActivity?.({
           action: 'CREATE_DELIVERABLE',
           module: 'evoboard',
-          detail: `Created ${customStages.length}-step work "${cleanTitle}"`,
+          detail: `Created ${customStages.length}-step work "${cleanTitle}" (${selectedServiceName || 'Custom'})`,
         });
 
         setIsOpen(false);
@@ -251,6 +332,10 @@ export default function UnifiedCreateWorkModal() {
       setSaving(false);
     }
   };
+
+  const visibleServices = showAllServices || serviceSearch.trim()
+    ? orderedServiceOptions
+    : orderedServiceOptions.slice(0, 8);
 
   return (
     <>
@@ -313,7 +398,7 @@ export default function UnifiedCreateWorkModal() {
               style={{
                 width: '100%',
                 maxWidth: '520px',
-                maxHeight: '88dvh',
+                maxHeight: '90dvh',
                 background: '#F2F2F7',
                 borderRadius: '24px 24px 0 0',
                 display: 'flex',
@@ -373,6 +458,9 @@ export default function UnifiedCreateWorkModal() {
                         setDuePreset('3days');
                         setDueDate(addDaysStr(3));
                       }
+                      if (!selectedServiceName && orderedServiceOptions.length > 0) {
+                        selectServiceForSteps(orderedServiceOptions[0].name, clientId);
+                      }
                     }}
                     style={{
                       padding: '8px 10px',
@@ -390,7 +478,7 @@ export default function UnifiedCreateWorkModal() {
                       cursor: 'pointer',
                     }}
                   >
-                    <Layers size={14} /> Step-by-Step Team
+                    <Layers size={14} /> Step-by-Step Service
                   </button>
                 </div>
               </div>
@@ -409,7 +497,7 @@ export default function UnifiedCreateWorkModal() {
                   gap: '14px',
                 }}
               >
-                {/* 1. Client Picker (1-tap horizontal chips) */}
+                {/* 1. Client Picker */}
                 <div>
                   <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                     1. Which Client?
@@ -438,7 +526,15 @@ export default function UnifiedCreateWorkModal() {
                         <button
                           key={c.id}
                           type="button"
-                          onClick={() => setClientId(c.id)}
+                          onClick={() => {
+                            setClientId(c.id);
+                            if (workMode === 'steps') {
+                              const cSvcs = clientServicesMap[c.id] || [];
+                              if (cSvcs.length > 0) {
+                                selectServiceForSteps(cSvcs[0].name, c.id);
+                              }
+                            }
+                          }}
                           style={{
                             flexShrink: 0,
                             padding: '7px 12px',
@@ -458,10 +554,149 @@ export default function UnifiedCreateWorkModal() {
                   </div>
                 </div>
 
-                {/* 2. What Needs to Be Done */}
+                {/* 2A (Step-by-Step): Pick Service You Provide -> Auto-Loads Its Common Stages! */}
+                {workMode === 'steps' && (
+                  <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                        2. Pick Service ({orderedServiceOptions.length} Available)
+                      </span>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.dispatchEvent(new CustomEvent('open-service-stage-manager'))
+                          }
+                          style={{
+                            padding: '4px 9px',
+                            borderRadius: '8px',
+                            border: '1px solid #DDD6FE',
+                            background: '#F5F3FF',
+                            color: '#6D28D9',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Settings size={12} /> Manage Services &amp; Stages
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Quick search across all agency services */}
+                    {orderedServiceOptions.length > 6 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '9px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                        <Search size={13} color="#94A3B8" />
+                        <input
+                          type="text"
+                          value={serviceSearch}
+                          onChange={(e) => setServiceSearch(e.target.value)}
+                          placeholder="Search any service (Graphics, Banner, Reels, SEO, Boost)..."
+                          style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', width: '100%' }}
+                        />
+                        {serviceSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setServiceSearch('')}
+                            style={{ border: 'none', background: 'transparent', color: '#64748B', padding: 0, cursor: 'pointer', display: 'flex' }}
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* All agency / client services chips */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {visibleServices.map((svc) => {
+                        const active =
+                          normalizeServiceKey(selectedServiceName) === svc.key;
+                        return (
+                          <button
+                            key={svc.key}
+                            type="button"
+                            onClick={() => selectServiceForSteps(svc.name, clientId)}
+                            style={{
+                              padding: '6px 11px',
+                              borderRadius: '999px',
+                              border: active
+                                ? '1.5px solid #7C3AED'
+                                : svc.isClientService
+                                ? '1px solid #93C5FD'
+                                : '1px solid #E2E8F0',
+                              background: active
+                                ? '#7C3AED'
+                                : svc.isClientService
+                                ? '#EFF6FF'
+                                : '#F8FAFC',
+                              color: active
+                                ? '#FFFFFF'
+                                : svc.isClientService
+                                ? '#0066CC'
+                                : '#1E293B',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span>{svc.name}</span>
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                opacity: active ? 0.85 : 0.65,
+                                fontWeight: 700,
+                              }}
+                            >
+                              · {svc.stepCount}st
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {!serviceSearch.trim() && orderedServiceOptions.length > 8 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllServices((v) => !v)}
+                        style={{
+                          alignSelf: 'flex-start',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          border: 'none',
+                          background: '#F1F5F9',
+                          color: '#0066CC',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {showAllServices ? (
+                          <>
+                            <ChevronUp size={13} /> Show Fewer Services
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown size={13} /> Show All {orderedServiceOptions.length} Services
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Work Title / Details */}
                 <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)' }}>
                   <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                    2. What Work Needs to Be Done? *
+                    {workMode === 'steps' ? '3. Work Title / Topic *' : '2. What Work Needs to Be Done? *'}
                   </div>
                   <AutoGrowTextarea
                     value={title}
@@ -469,7 +704,7 @@ export default function UnifiedCreateWorkModal() {
                     placeholder={
                       workMode === 'single'
                         ? 'e.g. Design Friday offer poster for Facebook page...'
-                        : 'e.g. Eid Promo Reel Video #1'
+                        : 'e.g. Eid Promo Reel Video #1 or Pet Website Banner'
                     }
                     minRows={2}
                     maxHeight={130}
@@ -505,7 +740,7 @@ export default function UnifiedCreateWorkModal() {
                   )}
                 </div>
 
-                {/* 3A. Single Task: Pick Teammate */}
+                {/* Single Task: Pick Teammate */}
                 {workMode === 'single' && canAssignOthers && (
                   <div>
                     <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
@@ -558,43 +793,18 @@ export default function UnifiedCreateWorkModal() {
                   </div>
                 )}
 
-                {/* 3B. Step-by-Step: Preset + Per-Step Owner */}
+                {/* Step-by-Step: Auto-Loaded Common Stages + Per-Step Owner */}
                 {workMode === 'steps' && (
                   <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)' }}>
-                    <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '7px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      3. Steps &amp; Who Does Each Step
-                    </div>
-
-                    {/* Preset chips */}
-                    <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '8px', scrollbarWidth: 'none' }}>
-                      {[
-                        { id: 'video', label: '🎬 Video' },
-                        { id: 'graphic', label: '🎨 Graphic' },
-                        { id: 'post', label: '📝 Social Post' },
-                        { id: 'ads', label: '📢 Ads' },
-                      ].map((p) => {
-                        const active = templateId === p.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => applyTemplate(p.id)}
-                            style={{
-                              flexShrink: 0,
-                              padding: '6px 11px',
-                              borderRadius: '9px',
-                              border: active ? '1.5px solid #7C3AED' : '1px solid #E2E8F0',
-                              background: active ? '#F5F3FF' : '#F8FAFC',
-                              color: active ? '#6D28D9' : '#334155',
-                              fontSize: '12px',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {p.label}
-                          </button>
-                        );
-                      })}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '7px', gap: '6px' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                        4. Steps &amp; Who Does Each Step
+                      </span>
+                      {activeWorkflowName && (
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#6D28D9', background: '#F5F3FF', padding: '2px 8px', borderRadius: '999px' }}>
+                          {activeWorkflowName}
+                        </span>
+                      )}
                     </div>
 
                     {/* Step rows */}
@@ -674,7 +884,7 @@ export default function UnifiedCreateWorkModal() {
                             handleAddCustomStep();
                           }
                         }}
-                        placeholder="+ Add custom step (e.g. Voiceover)"
+                        placeholder="+ Add extra step for this task..."
                         style={{ flex: 1, padding: '7px 10px', borderRadius: '9px', border: '1px solid #E2E8F0', fontSize: '12.5px', background: '#F8FAFC', outline: 'none' }}
                       />
                       <button
@@ -688,11 +898,11 @@ export default function UnifiedCreateWorkModal() {
                   </div>
                 )}
 
-                {/* 4. Deadline & Priority */}
+                {/* Deadline & Priority */}
                 <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '7px' }}>
                     <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                      4. When Is It Needed?
+                      {workMode === 'steps' ? '5. Final Delivery Date' : '4. When Is It Needed?'}
                     </span>
                     {workMode === 'single' && (
                       <button
@@ -794,7 +1004,7 @@ export default function UnifiedCreateWorkModal() {
                   {saving
                     ? 'Saving...'
                     : workMode === 'steps'
-                    ? `Start ${steps.length}-Step Work`
+                    ? `Start ${steps.length}-Step Service Work`
                     : 'Give Work Now'}
                 </button>
               </form>

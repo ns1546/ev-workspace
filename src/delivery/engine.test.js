@@ -16,7 +16,13 @@ import {
   computeTeamLoad,
   summarizeDelayReasons,
 } from './engine';
-import { DEFAULT_PIPELINE_TEMPLATES, inferTemplateId, normalizeWorkUrl } from './templates';
+import {
+  DEFAULT_PIPELINE_TEMPLATES,
+  collectAgencyServices,
+  inferTemplateId,
+  normalizeWorkUrl,
+  resolveTemplateForService,
+} from './templates';
 
 describe('Delivery Engine', () => {
   it('formats and advances month cycles cleanly across year boundaries', () => {
@@ -217,5 +223,56 @@ describe('Delivery Engine', () => {
     expect(rewound.stages[3].status).toBe('pending');
     expect(rewound.reopenLog).toHaveLength(1);
     expect(rewound.reopenLog[0].reason).toBe('Client wants new color');
+  });
+
+  it('maps multiple selected services to one common stage workflow with default owners', () => {
+    const customWorkflows = [
+      {
+        id: 'wf_brand_visuals',
+        name: 'Brand & Visual Pack',
+        color: '#0066CC',
+        services: ['Cover Photo', 'Website Banner', 'Menu Design', 'Pet Catalogue'],
+        stages: [
+          { key: 'copy', label: 'Copy & Size Check', durationDays: 1, defaultOwnerId: 'u_sara' },
+          { key: 'art', label: 'Visual Design', durationDays: 2, defaultOwnerId: 'u_maidul', needsVerify: true },
+          { key: 'upload', label: 'Upload & Live Check', durationDays: 1, defaultOwnerId: 'u_ns' },
+        ],
+      },
+    ];
+
+    for (const svcName of ['Cover Photo', 'website banner', 'Menu Design', 'Pet Catalogue']) {
+      const wf = resolveTemplateForService({ serviceName: svcName, customWorkflows });
+      expect(wf.id).toBe('wf_brand_visuals');
+      expect(wf.stages).toHaveLength(3);
+    }
+
+    const [deliv] = buildCycleDeliverables({
+      client: { id: 'c_pet', name: 'Pet Lover BD' },
+      service: { id: 'svc_cat', name: 'Pet Catalogue', quantity: 1, templateId: 'graphic' },
+      cycle: '2026-12',
+      offConfig: { weeklyOffDays: [], customOffDates: [], stageWorkflows: customWorkflows },
+    });
+    expect(deliv.templateId).toBe('wf_brand_visuals');
+    expect(deliv.stages.map((s) => s.label)).toEqual([
+      'Copy & Size Check',
+      'Visual Design',
+      'Upload & Live Check',
+    ]);
+    expect(deliv.stages.map((s) => s.ownerId)).toEqual(['u_sara', 'u_maidul', 'u_ns']);
+  });
+
+  it('collects and deduplicates all agency services across clients, packages, catalog, and workflows', () => {
+    const catalog = collectAgencyServices({
+      extraServices: ['3D Product Render'],
+      clientServices: [{ name: 'Pet Catalogue' }, { name: 'Website Banner' }],
+      packages: [{ services: [{ name: 'website banner' }, { name: 'Monthly SEO' }] }],
+      workflows: DEFAULT_PIPELINE_TEMPLATES,
+    });
+    const names = catalog.map((c) => c.name);
+    expect(names).toContain('3D Product Render');
+    expect(names).toContain('Pet Catalogue');
+    expect(names).toContain('Monthly SEO');
+    // Case-insensitive deduplication preserves first-seen casing ('Website Banner')
+    expect(names.filter((n) => n.toLowerCase() === 'website banner')).toHaveLength(1);
   });
 });

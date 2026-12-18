@@ -5,6 +5,7 @@ import { collection, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, addDoc, 
 import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw } from 'lucide-react';
 import DeliveryHub from './DeliveryHub';
 import AutoGrowTextarea from './AutoGrowTextarea';
+import { ServiceStageManagerPanel } from '../delivery/ServiceStageManager';
 import { canEditPage } from '../utils/permissions';
 import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import { useAuth } from '../contexts/AuthContext';
@@ -43,10 +44,11 @@ const EvoBoard = () => {
   const EVO_SECTIONS = useMemo(() => [
     { key: 'Tasks', label: 'Tasks', icon: ListTodo, color: '#0066CC' },
     { key: 'Clients Pace', label: 'Client Progress', icon: Layers, color: '#7C3AED' },
+    ...(isAdmin ? [{ key: 'Service Stages', label: 'Service Stages', icon: Briefcase, color: '#6D28D9' }] : []),
     { key: 'Roadmaps', label: 'Roadmaps', icon: Flag, color: '#0EA5E9' },
     { key: 'Idea Vault', label: 'Ideas', icon: Lightbulb, color: '#F59E0B' },
     ...(canSeeAllTasks ? [{ key: 'Team Status', label: 'Team', icon: UsersIcon, color: '#10B981' }] : []),
-  ], [canSeeAllTasks]);
+  ], [canSeeAllTasks, isAdmin]);
 
   const renderSectionSwitcher = (rightControls = null) => {
     return (
@@ -810,6 +812,15 @@ const EvoBoard = () => {
     });
     showMobileToast(`Reminder sent to ${assignee?.name?.split(' ')[0] || 'assignee'}`);
   };
+
+  if (activeEngineTab === 'Service Stages') {
+    return (
+      <div className={isMobile ? 'mob-page' : ''} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: isMobile ? '#F2F2F7' : 'transparent', paddingBottom: isMobile ? '84px' : '20px' }}>
+        {renderSectionSwitcher()}
+        <ServiceStageManagerPanel />
+      </div>
+    );
+  }
 
   // ── MOBILE RENDER (Tasks Only) ──────────────────────────────
   if (['Clients Pace', 'Pipeline', 'Roadmaps', 'Idea Vault'].includes(activeEngineTab)) {

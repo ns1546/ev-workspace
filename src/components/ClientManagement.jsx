@@ -11,8 +11,10 @@ import ConfirmDeleteModal from './ConfirmDeleteModal';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { formatCycle } from '../delivery/engine';
-import { DEFAULT_PIPELINE_TEMPLATES, getTemplateById, inferTemplateId } from '../delivery/templates';
+import { DEFAULT_PIPELINE_TEMPLATES, getTemplateById, inferTemplateId, resolveTemplateForService } from '../delivery/templates';
 import { generateMonthlyCycle } from '../delivery/deliveryActions';
+import { ServiceStageManagerPanel } from '../delivery/ServiceStageManager';
+import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows';
 import DeliveryHub from './DeliveryHub';
 import ClientAllTasksPanel from '../delivery/ClientAllTasksPanel';
 
@@ -22,6 +24,7 @@ const defaultPackageForm = { name: '', details: '', services: [{ name: '', quant
 const ClientManagement = () => {
   const isMobile = useIsMobile();
   const [mainTab, setMainTab] = useState('clients');
+  const { workflows: adminWorkflows, agencyServices } = useAgencyServiceWorkflows(true);
   
   // Data States
   const [clients, setClients] = useState([]);
@@ -48,7 +51,9 @@ const ClientManagement = () => {
 
   useEffect(() => {
     const handler = () => {
-      if (mainTab === 'clients') {
+      if (mainTab === 'stages') {
+        window.dispatchEvent(new CustomEvent('open-service-stage-manager'));
+      } else if (mainTab === 'clients' || mainTab === 'closed') {
         setClientForm(defaultClientForm);
         setEditingClientId(null);
         setIsClientModalOpen(true);
@@ -938,14 +943,19 @@ const ClientManagement = () => {
                   </div>
                   <div className="mob-form-group" style={{ background: 'transparent', padding: '0 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {serviceForms.map((svc, idx) => {
-                      const tplId = svc.templateId || inferTemplateId(svc.name);
+                      const resolvedWf = resolveTemplateForService({
+                        serviceName: svc.name,
+                        templateId: svc.templateId,
+                        customWorkflows: adminWorkflows,
+                      });
+                      const tplId = resolvedWf.id;
                       const stages = Array.isArray(svc.customStages)
                         ? svc.customStages
-                        : getTemplateById(tplId).stages.map((s, si) => ({
+                        : (resolvedWf.stages || getTemplateById(tplId, adminWorkflows).stages).map((s, si) => ({
                             key: s.key || `stage_${si + 1}`,
                             label: s.label,
                             durationDays: s.durationDays || 1,
-                            ownerId: '',
+                            ownerId: s.defaultOwnerId || s.ownerId || '',
                             needsVerify: Boolean(s.needsVerify),
                           }));
 
@@ -955,13 +965,77 @@ const ClientManagement = () => {
                         setServiceForms(next);
                       };
 
+                      const pickExistingAgencyService = (svcItem) => {
+                        const wf = resolveTemplateForService({
+                          serviceName: svcItem.name,
+                          customWorkflows: adminWorkflows,
+                        });
+                        updateSvc({
+                          name: svcItem.name,
+                          templateId: wf.id,
+                          customStages: (wf.stages || []).map((s, si) => ({
+                            key: s.key || `stage_${si + 1}`,
+                            label: s.label,
+                            durationDays: s.durationDays || 1,
+                            ownerId: s.defaultOwnerId || s.ownerId || '',
+                            needsVerify: Boolean(s.needsVerify),
+                          })),
+                        });
+                      };
+
                       return (
                         <div key={idx} style={{ background: '#FFFFFF', borderRadius: '16px', padding: '14px', boxShadow: '0 1px 4px rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {/* 1-tap quick-pick from ALL services your agency provides */}
+                          {agencyServices.length > 0 && (
+                            <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px', scrollbarWidth: 'none' }}>
+                              {agencyServices.map((agSvc) => {
+                                const selected = String(svc.name || '').trim().toLowerCase() === agSvc.key;
+                                return (
+                                  <button
+                                    key={agSvc.key}
+                                    type="button"
+                                    onClick={() => pickExistingAgencyService(agSvc)}
+                                    style={{
+                                      flexShrink: 0,
+                                      padding: '5px 10px',
+                                      borderRadius: '999px',
+                                      border: selected ? '1.5px solid #0066CC' : '1px solid #E2E8F0',
+                                      background: selected ? '#0066CC' : '#F8FAFC',
+                                      color: selected ? '#FFFFFF' : '#334155',
+                                      fontSize: '11.5px',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {agSvc.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                             <input
-                              placeholder="Service Name (e.g. Graphics, Reels)"
+                              placeholder="Service Name (or tap chip above)"
                               value={svc.name}
-                              onChange={e => updateSvc({ name: e.target.value })}
+                              onChange={e => {
+                                const nextName = e.target.value;
+                                const wf = resolveTemplateForService({
+                                  serviceName: nextName,
+                                  customWorkflows: adminWorkflows,
+                                });
+                                updateSvc({
+                                  name: nextName,
+                                  templateId: wf.id,
+                                  customStages: (wf.stages || []).map((s, si) => ({
+                                    key: s.key || `stage_${si + 1}`,
+                                    label: s.label,
+                                    durationDays: s.durationDays || 1,
+                                    ownerId: s.defaultOwnerId || s.ownerId || '',
+                                    needsVerify: Boolean(s.needsVerify),
+                                  })),
+                                });
+                              }}
                               style={{ flex: 1, padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: 14.5, fontWeight: 700 }}
                             />
                             <input
@@ -989,21 +1063,21 @@ const ClientManagement = () => {
                             <select
                               value={tplId}
                               onChange={(e) => {
-                                const nextTpl = getTemplateById(e.target.value);
+                                const nextTpl = getTemplateById(e.target.value, adminWorkflows);
                                 updateSvc({
                                   templateId: e.target.value,
                                   customStages: nextTpl.stages.map((s, si) => ({
                                     key: s.key || `stage_${si + 1}`,
                                     label: s.label,
                                     durationDays: s.durationDays || 1,
-                                    ownerId: '',
+                                    ownerId: s.defaultOwnerId || s.ownerId || '',
                                     needsVerify: Boolean(s.needsVerify),
                                   })),
                                 });
                               }}
                               style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: 13, fontWeight: 600, background: '#F8FAFC' }}
                             >
-                              {DEFAULT_PIPELINE_TEMPLATES.map((t) => (
+                              {(adminWorkflows.length > 0 ? adminWorkflows : DEFAULT_PIPELINE_TEMPLATES).map((t) => (
                                 <option key={t.id} value={t.id}>{t.name}</option>
                               ))}
                             </select>
@@ -1122,17 +1196,26 @@ const ClientManagement = () => {
       <div className="mob-page" style={{ background:'#F2F2F7', paddingBottom:0 }}>
         {/* Segmented Tabs */}
         <div className="evo-seg-bar" style={{ marginBottom: 10 }}>
-          {['clients', 'closed', 'packages'].map(tab => (
+          {['clients', 'closed', 'packages', 'stages'].map(tab => (
             <button key={tab} type="button" className={`evo-seg-btn ${mainTab === tab ? 'active' : ''}`}
               onClick={() => { setMainTab(tab); setCurrentPage(1); }}>
               {tab === 'clients'
                 ? `Active (${activeClientsList.length})`
                 : tab === 'closed'
                   ? `Closed (${closedClientsList.length})`
-                  : `Packages (${packages.length})`}
+                  : tab === 'packages'
+                    ? `Packages (${packages.length})`
+                    : `Stages (${adminWorkflows.length})`}
             </button>
           ))}
         </div>
+
+        {/* Common Service Stages Manager */}
+        {mainTab === 'stages' && (
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <ServiceStageManagerPanel />
+          </div>
+        )}
 
         {/* Client list (Active or Closed) */}
         {(mainTab === 'clients' || mainTab === 'closed') && (
@@ -1325,7 +1408,10 @@ const ClientManagement = () => {
       <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '12px', flexWrap: 'wrap' }}>
         <button onClick={() => setMainTab('clients')} style={{ background: mainTab === 'clients' ? 'var(--color-ocean-blue)' : 'transparent', color: mainTab === 'clients' ? 'white' : 'var(--text-primary)', border: 'none', padding: '10px 20px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>Active Clients</button>
         <button onClick={() => setMainTab('packages')} style={{ background: mainTab === 'packages' ? 'var(--color-ocean-blue)' : 'transparent', color: mainTab === 'packages' ? 'white' : 'var(--text-primary)', border: 'none', padding: '10px 20px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>Master Packages</button>
+        <button onClick={() => setMainTab('stages')} style={{ background: mainTab === 'stages' ? 'var(--color-ocean-blue)' : 'transparent', color: mainTab === 'stages' ? 'white' : 'var(--text-primary)', border: 'none', padding: '10px 20px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer' }}>Services &amp; Common Stages</button>
       </div>
+
+      {mainTab === 'stages' && <ServiceStageManagerPanel />}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {mainTab === 'clients' && (

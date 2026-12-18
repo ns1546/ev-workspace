@@ -21,10 +21,10 @@ import {
   rewindToStage,
   toDateStr,
 } from './engine';
-import { DEFAULT_OFF_CONFIG, getTemplateById, inferTemplateId, normalizeWorkUrl } from './templates';
+import { DEFAULT_OFF_CONFIG, normalizeWorkUrl, resolveTemplateForService } from './templates';
 
 /**
- * Load Admin-configured off-days (weekly off-days + custom full/partial dates).
+ * Load Admin-configured off-days + multi-service stage workflows + service catalog.
  */
 export async function loadDeliveryConfig() {
   try {
@@ -35,26 +35,41 @@ export async function loadDeliveryConfig() {
         weeklyOffDays: Array.isArray(data.weeklyOffDays) ? data.weeklyOffDays : [],
         customOffDates: Array.isArray(data.customOffDates) ? data.customOffDates : [],
         busyBlocks: Array.isArray(data.busyBlocks) ? data.busyBlocks : [],
+        stageWorkflows: Array.isArray(data.stageWorkflows) ? data.stageWorkflows : [],
+        serviceCatalog: Array.isArray(data.serviceCatalog) ? data.serviceCatalog : [],
       };
     }
   } catch (err) {
     console.warn('[Delivery] loadDeliveryConfig failed:', err?.message);
   }
-  return { ...DEFAULT_OFF_CONFIG, busyBlocks: [] };
+  return { ...DEFAULT_OFF_CONFIG, busyBlocks: [], stageWorkflows: [], serviceCatalog: [] };
 }
 
 export async function saveDeliveryConfig(offConfig, updatedBy = 'Admin') {
-  await setDoc(
-    doc(db, 'system', 'deliveryConfig'),
-    {
-      weeklyOffDays: Array.isArray(offConfig.weeklyOffDays) ? offConfig.weeklyOffDays : [],
-      customOffDates: Array.isArray(offConfig.customOffDates) ? offConfig.customOffDates : [],
-      busyBlocks: Array.isArray(offConfig.busyBlocks) ? offConfig.busyBlocks : [],
-      updatedAt: Date.now(),
-      updatedBy,
-    },
-    { merge: true }
-  );
+  const payload = {
+    weeklyOffDays: Array.isArray(offConfig.weeklyOffDays) ? offConfig.weeklyOffDays : [],
+    customOffDates: Array.isArray(offConfig.customOffDates) ? offConfig.customOffDates : [],
+    busyBlocks: Array.isArray(offConfig.busyBlocks) ? offConfig.busyBlocks : [],
+    updatedAt: Date.now(),
+    updatedBy,
+  };
+  if (Array.isArray(offConfig.stageWorkflows)) {
+    payload.stageWorkflows = offConfig.stageWorkflows;
+  }
+  if (Array.isArray(offConfig.serviceCatalog)) {
+    payload.serviceCatalog = offConfig.serviceCatalog;
+  }
+  await setDoc(doc(db, 'system', 'deliveryConfig'), payload, { merge: true });
+}
+
+export async function saveStageWorkflowsConfig({ stageWorkflows, serviceCatalog }, updatedBy = 'Admin') {
+  const payload = {
+    updatedAt: Date.now(),
+    updatedBy,
+  };
+  if (Array.isArray(stageWorkflows)) payload.stageWorkflows = stageWorkflows;
+  if (Array.isArray(serviceCatalog)) payload.serviceCatalog = serviceCatalog;
+  await setDoc(doc(db, 'system', 'deliveryConfig'), payload, { merge: true });
 }
 
 /**
@@ -219,7 +234,11 @@ export async function createAddOnDeliverable({
 }) {
   const safeClient = client && client.id ? client : { id: 'internal', name: 'Internal / Office' };
   const cfg = offConfig || (await loadDeliveryConfig());
-  const tpl = getTemplateById(templateId || inferTemplateId(serviceName || title));
+  const tpl = resolveTemplateForService({
+    serviceName: serviceName || title,
+    templateId,
+    customWorkflows: cfg.stageWorkflows,
+  });
   const pubDate = publishDate || toDateStr(new Date());
   const stageDefs = Array.isArray(customStages) && customStages.length > 0 ? customStages : tpl.stages;
   const stages = backScheduleStages(pubDate, stageDefs, cfg, stageOwners);

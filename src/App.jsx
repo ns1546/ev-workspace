@@ -80,6 +80,7 @@ import UserProfileModal from './components/UserProfileModal';
 import ArchiveTrash from './components/ArchiveTrash';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
 import UnifiedCreateWorkModal from './components/UnifiedCreateWorkModal';
+import ServiceStageManagerModal from './delivery/ServiceStageManager';
 import NovaAssistant from './components/NovaAssistant';
 import GlobalDataInspector from './components/GlobalDataInspector';
 import TaskReminderService from './components/TaskReminderService';
@@ -1044,6 +1045,7 @@ const App = () => {
       )}
       <GlobalCommandPalette />
       <UnifiedCreateWorkModal />
+      <ServiceStageManagerModal />
       <NovaAssistant />
       <GlobalDataInspector />
       <TaskReminderService />

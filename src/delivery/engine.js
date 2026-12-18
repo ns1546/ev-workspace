@@ -1,4 +1,4 @@
-import { DEFAULT_OFF_CONFIG, getTemplateById, inferTemplateId } from './templates';
+import { DEFAULT_OFF_CONFIG, resolveTemplateForService } from './templates';
 
 /**
  * Format a Date object into 'YYYY-MM-DD' in local calendar time.
@@ -141,7 +141,7 @@ export function backScheduleStages(publishDate, templateStages = [], offConfig =
       role: st.role || 'Team',
       durationDays: Number(st.durationDays) || 1,
       needsVerify: Boolean(st.needsVerify),
-      ownerId: (stageOwners && stageOwners[st.key]) || st.defaultOwnerId || null,
+      ownerId: (stageOwners && stageOwners[st.key]) || st.defaultOwnerId || st.ownerId || null,
       dueDate: cursorDate,
       status: i === 0 ? 'active' : 'pending', // pending | active | pending_verify | done | skipped
       doneAt: null,
@@ -184,9 +184,20 @@ export function buildCycleDeliverables({
   const qty = Math.max(0, parseInt(service.quantity, 10) || 0);
   if (qty === 0) return [];
 
+  const workflows =
+    Array.isArray(customTemplates) && customTemplates.length > 0
+      ? customTemplates
+      : Array.isArray(offConfig?.stageWorkflows)
+      ? offConfig.stageWorkflows
+      : [];
+
   const resolvedTemplate =
     template ||
-    getTemplateById(service.templateId || inferTemplateId(service.name), customTemplates);
+    resolveTemplateForService({
+      serviceName: service.name,
+      templateId: service.templateId,
+      customWorkflows: workflows,
+    });
 
   const stageDefs =
     Array.isArray(service.customStages) && service.customStages.length > 0
