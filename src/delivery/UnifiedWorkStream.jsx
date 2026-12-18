@@ -96,6 +96,10 @@ export default function UnifiedWorkStream({
 }) {
   const [statusTab, setStatusTab] = useState('todo'); // todo | late | unassigned | done
   const [typeFilter, setTypeFilter] = useState('all'); // all | package | extra | task
+  const [viewLayout, setViewLayout] = useState('grouped'); // grouped (Client + Service Batch) | flat (Paginated List)
+  const [expandedBatchKeys, setExpandedBatchKeys] = useState({});
+  const [expandedClientIds, setExpandedClientIds] = useState({});
+  const [pageSize, setPageSize] = useState(20);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterClient, setFilterClient] = useState('');
   const [filterUser, setFilterUser] = useState(initialUserFilter || '');
@@ -318,7 +322,73 @@ export default function UnifiedWorkStream({
     });
   }, [baseFiltered, statusTab]);
 
-  // Count unassigned items per (clientId + serviceName) so Admin can 1-tap "Assign All #1..#7"
+  // Reset pagination when filters/tab change
+  useEffect(() => {
+    setPageSize(20);
+  }, [statusTab, typeFilter, filterClient, filterUser, searchQuery]);
+
+  // Collapse multi-quantity deliverables (e.g. 7x Graphics) into clean Service Batch cards
+  const displayEntries = useMemo(() => {
+    if (viewLayout === 'flat') {
+      return visibleItems.map((item) => ({ type: 'item', key: `${item.kind}_${item.id}`, item }));
+    }
+
+    const entries = [];
+    const batchBuckets = {};
+
+    visibleItems.forEach((item) => {
+      const svcKey = item.raw?.serviceId || String(item.raw?.serviceName || '').trim().toLowerCase();
+      if (item.kind === 'deliverable' && svcKey) {
+        const bKey = `${item.clientId || 'internal'}__${svcKey}__${item.badgeType}`;
+        if (!batchBuckets[bKey]) {
+          batchBuckets[bKey] = {
+            type: 'batch',
+            key: `batch_${bKey}`,
+            clientId: item.clientId || 'internal',
+            clientName: item.clientName || 'Internal',
+            serviceName: item.raw?.serviceName || item.title.replace(/\s*(?:#\d+|\(\d+\/\d+\))$/, ''),
+            badgeType: item.badgeType,
+            items: [],
+          };
+          entries.push(batchBuckets[bKey]);
+        }
+        batchBuckets[bKey].items.push(item);
+      } else {
+        entries.push({ type: 'item', key: `${item.kind}_${item.id}`, item });
+      }
+    });
+
+    // Single-item batches unwrap into normal clean cards
+    return entries.map((ent) =>
+      ent.type === 'batch' && ent.items.length === 1
+        ? { type: 'item', key: `${ent.items[0].kind}_${ent.items[0].id}`, item: ent.items[0] }
+        : ent
+    );
+  }, [visibleItems, viewLayout]);
+
+  // Group entries by Client for scalable 1000+ task navigation
+  const clientGroups = useMemo(() => {
+    const groups = [];
+    const byClient = {};
+    displayEntries.forEach((ent) => {
+      const cId = ent.type === 'batch' ? ent.clientId : (ent.item.clientId || 'internal');
+      const cName = ent.type === 'batch' ? ent.clientName : (ent.item.clientName || 'Internal');
+      if (!byClient[cId]) {
+        byClient[cId] = { clientId: cId, clientName: cName, entries: [], totalUnits: 0 };
+        groups.push(byClient[cId]);
+      }
+      byClient[cId].entries.push(ent);
+      byClient[cId].totalUnits += ent.type === 'batch' ? ent.items.length : 1;
+    });
+    return groups;
+  }, [displayEntries]);
+
+  const paginatedFlatItems = useMemo(
+    () => visibleItems.slice(0, pageSize),
+    [visibleItems, pageSize]
+  );
+
+  // Count unassigned items per (clientId + serviceName) so Admin can 1-tap "Assign All"
   const unassignedGroupCounts = useMemo(() => {
     const map = {};
     deliverables.forEach((d) => {
@@ -692,6 +762,406 @@ export default function UnifiedWorkStream({
 
   const activeFilterCount = [filterClient, filterUser, typeFilter !== 'all' ? typeFilter : ''].filter(Boolean).length;
 
+  const renderSingleWorkCard = (item, idx) => {
+    const badge = getBadgeMeta(item.badgeType);
+    const due = getDuePill(item.dueDate, item.isDone, todayStr, item.isUnassigned);
+    const assignee = item.assigneeId ? userMap[item.assigneeId] : null;
+    const totalSteps = item.stages?.length || 0;
+    const doneSteps = (item.stages || []).filter((s) => s.status === 'done' || s.status === 'skipped').length;
+    const groupKey = `${item.clientId || ''}__${String(item.raw?.serviceName || '').trim().toLowerCase()}`;
+    const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
+
+    return (
+      <StaggerCard key={`${item.kind}_${item.id}`} index={idx}>
+        <SwipeableRow
+          disabled={item.isDone || item.isUnassigned}
+          rightLabel={item.isPendingVerify ? 'Approve' : 'Done'}
+          rightColor={item.isPendingVerify ? '#7C3AED' : '#059669'}
+          onSwipeRight={
+            !item.isDone && !item.isUnassigned
+              ? () => handleQuickDoneCard({ stopPropagation: () => {} }, item)
+              : null
+          }
+          leftLabel="Edit"
+          leftColor="#0066CC"
+          leftIcon={<Edit3 size={16} />}
+          onSwipeLeft={canSeeAllTasks ? () => openItemDetail(item, true) : () => openItemDetail(item, false)}
+        >
+          <div
+            {...longPress.bind(() => setLongPressItem(item))}
+            onClick={longPress.guardClick(() => openItemDetail(item))}
+            style={{
+              background: 'var(--evo-surface, #FFFFFF)',
+              borderRadius: '16px',
+              padding: '13px 14px',
+              boxShadow: 'var(--evo-shadow-sm, 0 1px 4px rgba(15,23,42,0.06))',
+              border: item.isPendingVerify
+                ? '1px solid #C4B5FD'
+                : item.reopenReason
+                ? '1px solid #FCD34D'
+                : '1px solid var(--evo-border, rgba(15,23,42,0.06))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              cursor: 'pointer',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {item.clientName}
+                </span>
+                <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, flexShrink: 0 }}>
+                  {badge.label}
+                </span>
+              </div>
+              <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '8px', background: due.bg, color: due.color, flexShrink: 0 }}>
+                {due.label}
+              </span>
+            </div>
+
+            <div style={{ fontSize: '15px', fontWeight: 800, color: item.isDone ? '#64748B' : '#0F172A', textDecoration: item.isDone ? 'line-through' : 'none', lineHeight: 1.3 }}>
+              {item.title}
+            </div>
+
+            {totalSteps > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  {item.stages.map((st) => {
+                    const isStDone = st.status === 'done' || st.status === 'skipped';
+                    const isStCur = !item.isDone && st.key === item.activeStage?.key;
+                    return (
+                      <div
+                        key={st.key}
+                        style={{
+                          flex: 1,
+                          height: '5px',
+                          borderRadius: '999px',
+                          background: isStDone ? '#10B981' : isStCur ? (item.isPendingVerify ? '#7C3AED' : '#0066CC') : '#E2E8F0',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px' }}>
+                  <span style={{ fontWeight: 700, color: item.isDone ? '#059669' : item.isPendingVerify ? '#7C3AED' : '#334155' }}>
+                    {item.isDone
+                      ? `✓ All ${totalSteps} steps completed`
+                      : item.isPendingVerify
+                      ? `⏳ Waiting Approval · ${item.activeStage?.label}`
+                      : `Step ${Math.min(doneSteps + 1, totalSteps)}/${totalSteps} · ${item.activeStage?.label || ''}`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {item.reopenReason && (
+              <div style={{ padding: '5px 9px', borderRadius: '8px', background: '#FFFBEB', color: '#B45309', fontSize: '11.5px', fontWeight: 700 }}>
+                ↺ Redo: {item.reopenReason}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '6px', borderTop: '1px solid #F1F5F9', flexWrap: 'wrap' }}>
+              {item.isUnassigned && canSeeAllTasks ? (
+                <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, flexWrap: 'wrap' }}>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => handleQuickAssignCard(item, e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: '130px',
+                      padding: '7px 10px',
+                      borderRadius: '9px',
+                      border: '1.5px solid #0066CC',
+                      background: '#EFF6FF',
+                      color: '#0066CC',
+                      fontSize: '12.5px',
+                      fontWeight: 800,
+                    }}
+                  >
+                    <option value="">Assign 1 person...</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {(u.name || u.email).split(' ')[0]}
+                      </option>
+                    ))}
+                  </select>
+
+                  {groupUnassignedCount > 1 && (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => handleBulkAssignGroup(item, e.target.value)}
+                      style={{
+                        padding: '7px 9px',
+                        borderRadius: '9px',
+                        border: '1px solid #CBD5E1',
+                        background: '#FFFFFF',
+                        color: '#334155',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <option value="">All {groupUnassignedCount} {item.raw?.serviceName} →</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          Assign all {groupUnassignedCount} to {(u.name || u.email).split(' ')[0]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: assignee ? '#0F172A' : '#D97706',
+                    background: assignee ? '#F1F5F9' : '#FFFBEB',
+                    padding: '4px 9px',
+                    borderRadius: '999px',
+                  }}>
+                    <User size={12} />
+                    {assignee ? (assignee.name || assignee.email).split(' ')[0] : 'Unassigned'}
+                  </span>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {item.workLink && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); openWorkLink(item.workLink); }}
+                        style={{ padding: '6px 9px', borderRadius: '9px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={12} /> Link
+                      </button>
+                    )}
+                    {!item.isDone ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={(e) => handleQuickDoneCard(e, item)}
+                          style={{
+                            padding: '6px 11px',
+                            borderRadius: '9px',
+                            border: 'none',
+                            background: item.isPendingVerify ? '#7C3AED' : '#059669',
+                            color: '#FFFFFF',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Check size={13} />
+                          {item.isPendingVerify ? 'Approve' : 'Done'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '9px',
+                            border: '1px solid #CBD5E1',
+                            background: '#FFFFFF',
+                            color: '#334155',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Open
+                        </button>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                        Open <ChevronRight size={14} />
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </SwipeableRow>
+      </StaggerCard>
+    );
+  };
+
+  const renderBatchCard = (batch, idx) => {
+    const isExpanded = Boolean(expandedBatchKeys[batch.key]);
+    const badge = getBadgeMeta(batch.badgeType);
+    const total = batch.items.length;
+    const doneCount = batch.items.filter((x) => x.isDone).length;
+    const unassignedCount = batch.items.filter((x) => x.isUnassigned).length;
+    const nextItem = batch.items.find((x) => !x.isDone) || batch.items[0];
+    const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    return (
+      <StaggerCard key={batch.key} index={idx}>
+        <div
+          style={{
+            background: 'var(--evo-surface, #FFFFFF)',
+            borderRadius: '16px',
+            padding: '13px 14px',
+            boxShadow: 'var(--evo-shadow-sm, 0 1px 4px rgba(15,23,42,0.06))',
+            border: '1px solid var(--evo-border, rgba(15,23,42,0.07))',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '9px',
+          }}
+        >
+          <div
+            onClick={() => setExpandedBatchKeys((p) => ({ ...p, [batch.key]: !p[batch.key] }))}
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC' }}>{batch.clientName}</span>
+                <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>
+                  {badge.label}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>{batch.serviceName}</span>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, padding: '2px 8px', borderRadius: '999px', background: '#EFF6FF', color: '#0066CC' }}>
+                  {total} units
+                </span>
+              </div>
+            </div>
+            <span style={{ fontSize: '11.5px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: unassignedCount === total ? '#FFFBEB' : '#ECFDF5', color: unassignedCount === total ? '#B45309' : '#059669', flexShrink: 0 }}>
+              {unassignedCount === total ? `${total} Unassigned` : `${doneCount}/${total} Done`}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', gap: 3 }}>
+              {batch.items.slice(0, 20).map((unit) => (
+                <div
+                  key={unit.id}
+                  style={{
+                    flex: 1,
+                    height: 5,
+                    borderRadius: 999,
+                    background: unit.isDone ? '#10B981' : unit.isUnassigned ? '#FDE68A' : '#0066CC',
+                  }}
+                />
+              ))}
+            </div>
+            <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B', display: 'flex', justifyContent: 'space-between' }}>
+              <span>{nextItem?.activeStage?.label ? `Next step: ${nextItem.activeStage.label}` : `${pct}% complete`}</span>
+              <span>{doneCount} of {total} done</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 6, borderTop: '1px solid #F1F5F9', flexWrap: 'wrap' }}>
+            {unassignedCount > 0 && canSeeAllTasks ? (
+              <select
+                defaultValue=""
+                onChange={(e) => handleBulkAssignGroup(nextItem, e.target.value)}
+                style={{
+                  flex: 1,
+                  minWidth: '140px',
+                  padding: '7px 10px',
+                  borderRadius: '9px',
+                  border: '1.5px solid #0066CC',
+                  background: '#EFF6FF',
+                  color: '#0066CC',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                }}
+              >
+                <option value="">Assign all {unassignedCount} units...</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    Assign all {unassignedCount} to {(u.name || u.email).split(' ')[0]}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              nextItem && !nextItem.isDone && (
+                <button
+                  type="button"
+                  onClick={() => openItemDetail(nextItem)}
+                  style={{ padding: '6px 11px', borderRadius: '9px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  Open Next Unit
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => setExpandedBatchKeys((p) => ({ ...p, [batch.key]: !p[batch.key] }))}
+              style={{
+                padding: '6px 11px',
+                borderRadius: '9px',
+                border: '1px solid #CBD5E1',
+                background: isExpanded ? '#0F172A' : '#FFFFFF',
+                color: isExpanded ? '#FFFFFF' : '#334155',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {isExpanded ? 'Hide units ▴' : `View ${total} units ▾`}
+            </button>
+          </div>
+
+          {isExpanded && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2, paddingTop: 8, borderTop: '1px dashed #E2E8F0' }}>
+              {batch.items.map((unit, uIdx) => {
+                const uAssignee = unit.assigneeId ? userMap[unit.assigneeId] : null;
+                const uDue = getDuePill(unit.dueDate, unit.isDone, todayStr, unit.isUnassigned);
+                return (
+                  <div
+                    key={unit.id}
+                    onClick={() => openItemDetail(unit)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 10px',
+                      borderRadius: '11px',
+                      background: '#F8FAFC',
+                      border: '1px solid rgba(15,23,42,0.05)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, color: unit.isDone ? '#94A3B8' : '#0F172A', textDecoration: unit.isDone ? 'line-through' : 'none' }}>
+                        Unit {uIdx + 1} of {total} · {unit.activeStage?.label || 'Done'}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                        {uAssignee ? (uAssignee.name || uAssignee.email).split(' ')[0] : 'Unassigned'} · {uDue.label}
+                      </div>
+                    </div>
+                    {!unit.isDone && !unit.isUnassigned && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleQuickDoneCard(e, unit)}
+                        style={{ padding: '5px 10px', borderRadius: '8px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        ✓ Done
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </StaggerCard>
+    );
+  };
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Compact Search Bar (only when toggled) */}
@@ -767,9 +1237,9 @@ export default function UnifiedWorkStream({
         </div>
       </div>
 
-      {/* Minimal 1-Line Type Tabs + Month Switcher */}
-      <div style={{ padding: '0 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none' }}>
+      {/* Minimal 1-Line Type Tabs + View Mode + Month Switcher */}
+      <div style={{ padding: '0 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none', flex: 1, minWidth: 0 }}>
           {[
             { key: 'all', label: 'All' },
             { key: 'package', label: 'Package' },
@@ -784,7 +1254,7 @@ export default function UnifiedWorkStream({
                 onClick={() => setTypeFilter(f.key)}
                 style={{
                   flexShrink: 0,
-                  padding: '4px 10px',
+                  padding: '4px 9px',
                   borderRadius: '999px',
                   border: 'none',
                   background: active ? '#0F172A' : 'transparent',
@@ -799,6 +1269,25 @@ export default function UnifiedWorkStream({
             );
           })}
         </div>
+
+        {/* Grouped vs Flat Paginated Toggle */}
+        <button
+          type="button"
+          onClick={() => setViewLayout((v) => (v === 'grouped' ? 'flat' : 'grouped'))}
+          style={{
+            flexShrink: 0,
+            padding: '4px 9px',
+            borderRadius: '999px',
+            border: '1px solid rgba(15,23,42,0.08)',
+            background: viewLayout === 'grouped' ? '#EFF6FF' : '#FFFFFF',
+            color: viewLayout === 'grouped' ? '#0066CC' : '#475569',
+            fontSize: '11px',
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          {viewLayout === 'grouped' ? 'Grouped' : 'List'}
+        </button>
 
         {/* Sleek Month Cycle Control */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: '#FFFFFF', padding: '2px 4px', borderRadius: '999px', border: '1px solid rgba(15,23,42,0.07)', flexShrink: 0 }}>
@@ -842,7 +1331,7 @@ export default function UnifiedWorkStream({
       )}
 
       {/* ONE Unified Scrollable Work List */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '2px 12px 104px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '2px 12px calc(108px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {visibleItems.length === 0 ? (
           <div style={{ background: '#FFFFFF', borderRadius: '18px', padding: '36px 20px', textAlign: 'center', marginTop: '12px', border: '1px solid rgba(15,23,42,0.05)' }}>
             <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: '8px' }} />
@@ -856,246 +1345,80 @@ export default function UnifiedWorkStream({
                 : 'All caught up!'}
             </div>
             <div style={{ fontSize: '12.5px', color: '#64748B', marginTop: '4px' }}>
-              Tap <strong>+</strong> to give new work or switch tabs above.
+              Tap <strong>Actions</strong> above to give new work or switch tabs.
             </div>
           </div>
-        ) : (
-          visibleItems.map((item, idx) => {
-            const badge = getBadgeMeta(item.badgeType);
-            const due = getDuePill(item.dueDate, item.isDone, todayStr, item.isUnassigned);
-            const assignee = item.assigneeId ? userMap[item.assigneeId] : null;
-            const totalSteps = item.stages?.length || 0;
-            const doneSteps = (item.stages || []).filter((s) => s.status === 'done' || s.status === 'skipped').length;
-            const groupKey = `${item.clientId || ''}__${String(item.raw?.serviceName || '').trim().toLowerCase()}`;
-            const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
-
+        ) : viewLayout === 'grouped' && clientGroups.length > 1 && !filterClient && !searchQuery.trim() ? (
+          clientGroups.map((grp, gIdx) => {
+            const isClientOpen = expandedClientIds[grp.clientId] ?? (gIdx === 0);
             return (
-              <StaggerCard key={`${item.kind}_${item.id}`} index={idx}>
-                <SwipeableRow
-                  disabled={item.isDone || item.isUnassigned}
-                  rightLabel={item.isPendingVerify ? 'Approve' : 'Done'}
-                  rightColor={item.isPendingVerify ? '#7C3AED' : '#059669'}
-                  onSwipeRight={
-                    !item.isDone && !item.isUnassigned
-                      ? () => handleQuickDoneCard({ stopPropagation: () => {} }, item)
-                      : null
-                  }
-                  leftLabel="Edit"
-                  leftColor="#0066CC"
-                  leftIcon={<Edit3 size={16} />}
-                  onSwipeLeft={canSeeAllTasks ? () => openItemDetail(item, true) : () => openItemDetail(item, false)}
+              <div key={grp.clientId} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedClientIds((p) => ({ ...p, [grp.clientId]: !isClientOpen }))}
+                  style={{
+                    width: '100%',
+                    padding: '11px 14px',
+                    borderRadius: '14px',
+                    border: '1px solid rgba(15,23,42,0.07)',
+                    background: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
+                  }}
                 >
-                  <div
-                    {...longPress.bind(() => setLongPressItem(item))}
-                    onClick={longPress.guardClick(() => openItemDetail(item))}
-                    style={{
-                      background: 'var(--evo-surface, #FFFFFF)',
-                      borderRadius: '16px',
-                      padding: '13px 14px',
-                      boxShadow: 'var(--evo-shadow-sm, 0 1px 4px rgba(15,23,42,0.06))',
-                      border: item.isPendingVerify
-                        ? '1px solid #C4B5FD'
-                        : item.reopenReason
-                        ? '1px solid #FCD34D'
-                        : '1px solid var(--evo-border, rgba(15,23,42,0.06))',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                      WebkitUserSelect: 'none',
-                    }}
-                  >
-                {/* Row 1: Client + Type Badge + Due Pill */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#0066CC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {item.clientName}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#0066CC', flexShrink: 0 }} />
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {grp.clientName}
                     </span>
-                    <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: badge.bg, color: badge.color, border: `1px solid ${badge.border}`, flexShrink: 0 }}>
-                      {badge.label}
+                    <span style={{ fontSize: '11.5px', fontWeight: 800, padding: '2px 8px', borderRadius: '999px', background: '#EFF6FF', color: '#0066CC' }}>
+                      {grp.totalUnits}
                     </span>
                   </div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '8px', background: due.bg, color: due.color, flexShrink: 0 }}>
-                    {due.label}
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748B' }}>
+                    {isClientOpen ? 'Hide ▴' : 'Open ▾'}
                   </span>
-                </div>
-
-                {/* Row 2: Crisp Title */}
-                <div style={{ fontSize: '15px', fontWeight: 800, color: item.isDone ? '#64748B' : '#0F172A', textDecoration: item.isDone ? 'line-through' : 'none', lineHeight: 1.3 }}>
-                  {item.title}
-                </div>
-
-                {/* Row 3: Visual Step Progress Bar (ONLY for Step-by-Step work!) */}
-                {totalSteps > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      {item.stages.map((st) => {
-                        const isStDone = st.status === 'done' || st.status === 'skipped';
-                        const isStCur = !item.isDone && st.key === item.activeStage?.key;
-                        return (
-                          <div
-                            key={st.key}
-                            style={{
-                              flex: 1,
-                              height: '5px',
-                              borderRadius: '999px',
-                              background: isStDone ? '#10B981' : isStCur ? (item.isPendingVerify ? '#7C3AED' : '#0066CC') : '#E2E8F0',
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px' }}>
-                      <span style={{ fontWeight: 700, color: item.isDone ? '#059669' : item.isPendingVerify ? '#7C3AED' : '#334155' }}>
-                        {item.isDone
-                          ? `✓ All ${totalSteps} steps completed`
-                          : item.isPendingVerify
-                          ? `⏳ Waiting Approval · ${item.activeStage?.label}`
-                          : `Step ${Math.min(doneSteps + 1, totalSteps)}/${totalSteps} · ${item.activeStage?.label || ''}`}
-                      </span>
-                    </div>
+                </button>
+                {isClientOpen && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9, paddingLeft: 4 }}>
+                    {grp.entries.map((ent, idx) =>
+                      ent.type === 'batch' ? renderBatchCard(ent, idx) : renderSingleWorkCard(ent.item, idx)
+                    )}
                   </div>
                 )}
-
-                {/* Returned-for-Redo Banner */}
-                {item.reopenReason && (
-                  <div style={{ padding: '5px 9px', borderRadius: '8px', background: '#FFFBEB', color: '#B45309', fontSize: '11.5px', fontWeight: 700 }}>
-                    ↺ Redo: {item.reopenReason}
-                  </div>
-                )}
-
-                {/* Row 4: Teammate Chip (or 1-Tap Quick/Bulk Assign when Unassigned!) + 1 Primary Action */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '6px', borderTop: '1px solid #F1F5F9', flexWrap: 'wrap' }}>
-                  {item.isUnassigned && canSeeAllTasks ? (
-                    <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, flexWrap: 'wrap' }}>
-                      <select
-                        defaultValue=""
-                        onChange={(e) => handleQuickAssignCard(item, e.target.value)}
-                        style={{
-                          flex: 1,
-                          minWidth: '130px',
-                          padding: '7px 10px',
-                          borderRadius: '9px',
-                          border: '1.5px solid #0066CC',
-                          background: '#EFF6FF',
-                          color: '#0066CC',
-                          fontSize: '12.5px',
-                          fontWeight: 800,
-                        }}
-                      >
-                        <option value="">Assign 1 person...</option>
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {(u.name || u.email).split(' ')[0]}
-                          </option>
-                        ))}
-                      </select>
-
-                      {groupUnassignedCount > 1 && (
-                        <select
-                          defaultValue=""
-                          onChange={(e) => handleBulkAssignGroup(item, e.target.value)}
-                          style={{
-                            padding: '7px 9px',
-                            borderRadius: '9px',
-                            border: '1px solid #CBD5E1',
-                            background: '#FFFFFF',
-                            color: '#334155',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          <option value="">All {groupUnassignedCount} {item.raw?.serviceName} →</option>
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              Assign all {groupUnassignedCount} to {(u.name || u.email).split(' ')[0]}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: assignee ? '#0F172A' : '#D97706',
-                        background: assignee ? '#F1F5F9' : '#FFFBEB',
-                        padding: '4px 9px',
-                        borderRadius: '999px',
-                      }}>
-                        <User size={12} />
-                        {assignee ? (assignee.name || assignee.email).split(' ')[0] : 'Unassigned'}
-                      </span>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {item.workLink && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); openWorkLink(item.workLink); }}
-                            style={{ padding: '6px 9px', borderRadius: '9px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                          >
-                            <ExternalLink size={12} /> Link
-                          </button>
-                        )}
-                        {!item.isDone ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={submitting}
-                              onClick={(e) => handleQuickDoneCard(e, item)}
-                              style={{
-                                padding: '6px 11px',
-                                borderRadius: '9px',
-                                border: 'none',
-                                background: item.isPendingVerify ? '#7C3AED' : '#059669',
-                                color: '#FFFFFF',
-                                fontSize: '12px',
-                                fontWeight: 800,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Check size={13} />
-                              {item.isPendingVerify ? 'Approve' : 'Done'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
-                              style={{
-                                padding: '6px 10px',
-                                borderRadius: '9px',
-                                border: '1px solid #CBD5E1',
-                                background: '#FFFFFF',
-                                color: '#334155',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Open
-                            </button>
-                          </>
-                        ) : (
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
-                            Open <ChevronRight size={14} />
-                          </span>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-                  </div>
-                </SwipeableRow>
-              </StaggerCard>
+              </div>
             );
           })
+        ) : viewLayout === 'grouped' ? (
+          displayEntries.map((ent, idx) =>
+            ent.type === 'batch' ? renderBatchCard(ent, idx) : renderSingleWorkCard(ent.item, idx)
+          )
+        ) : (
+          <>
+            {paginatedFlatItems.map((item, idx) => renderSingleWorkCard(item, idx))}
+            {visibleItems.length > paginatedFlatItems.length && (
+              <button
+                type="button"
+                onClick={() => setPageSize((s) => s + 20)}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '14px',
+                  border: '1px solid rgba(0,102,204,0.2)',
+                  background: '#EFF6FF',
+                  color: '#0066CC',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Showing {paginatedFlatItems.length} of {visibleItems.length} · Load 20 more
+              </button>
+            )}
+          </>
         )}
       </div>
 

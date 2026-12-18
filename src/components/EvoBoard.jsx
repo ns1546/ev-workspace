@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, addDoc, query, where } from 'firebase/firestore';
-import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, ChevronDown, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw, RefreshCw } from 'lucide-react';
+import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, ChevronDown, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import DeliveryHub from './DeliveryHub';
 import UnifiedWorkStream from '../delivery/UnifiedWorkStream';
 import { formatCycle } from '../delivery/engine';
@@ -16,6 +16,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import Pagination from './Pagination';
 import SideDrawer from './SideDrawer';
 import MobileBottomSheet from './MobileBottomSheet';
+import HangingActionMenu from './ui/HangingActionMenu';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
 
@@ -1209,90 +1210,55 @@ const EvoBoard = () => {
 
   if (isMobile && activeEngineTab === 'Tasks') {
     return (
-      <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
+      <div className="mob-page mob-page--flex-shell" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
         {renderSectionSwitcher(
-          <>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } }))}
-              style={{
-                height: 36,
-                padding: '0 10px',
-                borderRadius: 12,
-                border: 'none',
-                background: '#0066CC',
-                color: '#FFFFFF',
-                fontSize: '12px',
-                fontWeight: 800,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                cursor: 'pointer',
-              }}
-            >
-              <Plus size={14} /> Quick
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowMobileSearch((v) => !v)}
-              aria-label="Search work"
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 12,
-                border: showMobileSearch ? '1.5px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-                background: showMobileSearch ? '#EFF6FF' : '#FFFFFF',
-                color: showMobileSearch ? '#0066CC' : '#334155',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <Search size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsMobileFilterOpen(true)}
-              aria-label="Filter work"
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 12,
-                border: '1px solid rgba(15,23,42,0.08)',
-                background: '#FFFFFF',
-                color: '#334155',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <Filter size={16} />
-            </button>
-            {canSeeAllTasks && (
-              <button
-                type="button"
-                onClick={handleSyncMonthDeliverables}
-                disabled={syncingMonth}
-                aria-label="Sync monthly packages"
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 12,
-                  border: '1px solid rgba(0,102,204,0.2)',
-                  background: '#EFF6FF',
-                  color: '#0066CC',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                <RefreshCw size={15} className={syncingMonth ? 'spin' : ''} />
-              </button>
-            )}
-          </>
+          <HangingActionMenu
+            direction="down"
+            align="right"
+            size="md"
+            accent="#0066CC"
+            triggerLabel="Actions"
+            triggerIcon={<SlidersHorizontal size={15} strokeWidth={2.3} />}
+            ariaLabel="Work actions"
+            items={[
+              {
+                id: 'quick-work',
+                label: 'Quick Task',
+                icon: <Plus size={16} />,
+                color: '#0066CC',
+                onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })),
+              },
+              {
+                id: 'step-work',
+                label: 'Client Service Work',
+                icon: <Layers size={16} />,
+                color: '#7C3AED',
+                onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'steps' } })),
+              },
+              {
+                id: 'search',
+                label: showMobileSearch ? 'Hide Search' : 'Search Work',
+                icon: <Search size={16} />,
+                color: '#0EA5E9',
+                onClick: () => setShowMobileSearch((v) => !v),
+              },
+              {
+                id: 'filters',
+                label: 'Filter by Client / Team',
+                icon: <Filter size={16} />,
+                color: '#F59E0B',
+                onClick: () => setIsMobileFilterOpen(true),
+              },
+              canSeeAllTasks && {
+                id: 'sync-month',
+                label: syncingMonth ? 'Syncing…' : 'Sync Month',
+                icon: <RefreshCw size={15} className={syncingMonth ? 'spin' : ''} />,
+                color: '#10B981',
+                disabled: syncingMonth,
+                onClick: handleSyncMonthDeliverables,
+              },
+            ]}
+          />
         )}
 
         <UnifiedWorkStream

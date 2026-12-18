@@ -284,8 +284,8 @@ describe('Delivery Engine', () => {
       flexibleDates: true,
     });
     expect(items).toHaveLength(7);
-    expect(items[0].title).toBe('Graphics #1');
-    expect(items[6].title).toBe('Graphics #7');
+    expect(items[0].title).toBe('Graphics (1/7)');
+    expect(items[6].title).toBe('Graphics (7/7)');
     expect(items[0].publishDate).toBe('');
     expect(items[0].stages.every((s) => s.dueDate === '')).toBe(true);
   });

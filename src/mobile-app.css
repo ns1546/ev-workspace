@@ -2900,8 +2900,14 @@
   .main-content {
     padding: 14px 14px 96px 14px !important;
   }
-  .mob-page {
+  .mob-page:not(.mob-page--flex-shell) {
     padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .mob-page.mob-page--flex-shell {
+    padding-bottom: 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
 
   /* ── V4 ELEVATED CARDS & SLEEK BUTTON PROPORTIONS ─────────── */

@@ -222,16 +222,18 @@ export function buildCycleDeliverables({
     const seq = idx + 1;
     const id = makeDeliverableId(client.id, service.id, cycle, seq);
     const stages = backScheduleStages(pubDate, stageDefs, offConfig, stageOwners);
+    const baseName = service.name || 'Deliverable';
     return {
       id,
       clientId: client.id,
       clientName: client.name || 'Client',
       serviceId: service.id,
-      serviceName: service.name || 'Deliverable',
+      serviceName: baseName,
       templateId: resolvedTemplate.id,
       cycle,
       seq,
-      title: `${service.name || 'Deliverable'} #${seq}`,
+      totalQty: qty,
+      title: qty === 1 ? baseName : `${baseName} (${seq}/${qty})`,
       isAddOn: Boolean(service.isAddOn),
       cadence: service.cadence || 'monthly',
       publishDate: pubDate,
