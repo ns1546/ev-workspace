@@ -48,6 +48,7 @@ import { hasPageAccess, canEditPage } from './utils/permissions';
 import { isNativeKotlinApp, openNativePowerLab } from './utils/nativeAlertBridge';
 import './index.css';
 import './mobile-app.css';
+import './styles/design-tokens.css';
 import useIsMobile from './hooks/useIsMobile';
 import { useAuth } from './contexts/AuthContext';
 import { useNotifications } from './contexts/NotificationContext';
@@ -81,6 +82,8 @@ import ArchiveTrash from './components/ArchiveTrash';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
 import UnifiedCreateWorkModal from './components/UnifiedCreateWorkModal';
 import MobileBottomSheet from './components/MobileBottomSheet';
+import UndoToast from './components/ui/UndoToast';
+import { MotionPage } from './components/ui/PageTransition';
 import { useLongPressManager } from './hooks/useLongPress';
 import ServiceStageManagerModal from './delivery/ServiceStageManager';
 import NovaAssistant from './components/NovaAssistant';
@@ -698,7 +701,7 @@ const App = () => {
                 </button>
               </div>
             ) : (
-              <>
+              <MotionPage pageKey={activeMenu}>
                 {activeMenu === 'dashboard' && <Dashboard />}
                 {activeMenu === 'linkhub' && <LinkHub />}
                 {activeMenu === 'myday' && <MyDay />}
@@ -723,7 +726,7 @@ const App = () => {
                 {activeMenu === 'errorlogs' && <ErrorLogsPage />}
                 {activeMenu === 'alarms' && <WorkAlarms />}
                 {activeMenu === 'devicesync' && <DeviceSyncHub />}
-              </>
+              </MotionPage>
             )}
           </GlobalErrorBoundary>
         </main>
@@ -1066,6 +1069,7 @@ const App = () => {
       )}
 
       <GlobalToastOverlay />
+      <UndoToast />
       {isMobile && (
         <ControlCenter isOpen={isControlCenterOpen} onClose={() => setIsControlCenterOpen(false)} logout={logout} />
       )}

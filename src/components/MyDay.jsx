@@ -13,6 +13,8 @@ import MobileExpandableText from './MobileExpandableText';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import MyDayStagesSection from '../delivery/MyDayStagesSection';
 import MobileBottomSheet from './MobileBottomSheet';
+import SwipeableRow from './ui/SwipeableRow';
+import { showSmartToast } from '../utils/themeManager';
 import { useLongPressManager } from '../hooks/useLongPress';
 import { useIsMobile } from '../hooks/useIsMobile';
 import '../index.css';
@@ -77,7 +79,7 @@ const MyDay = () => {
   };
 
   useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
 
@@ -324,6 +326,7 @@ const MyDay = () => {
     const cleanNotes = isActiveSheet ? responseNotes : getMyTaskNotes(targetTask);
     const cleanLink = isActiveSheet ? normalizeWorkUrl(responseWorkLink) : getMyTaskLink(targetTask);
     const today = new Date().toISOString().split('T')[0];
+    const prevStatus = targetTask.status || 'Pending';
     const submittedLate = Boolean(targetTask.dueDate && today > targetTask.dueDate);
     const now = Date.now();
     await updateDoc(doc(db, 'tasks', targetTask.id), {
@@ -345,7 +348,13 @@ const MyDay = () => {
       type: submittedLate ? 'warning' : 'success',
     });
     logActivity({ action: 'COMPLETE_DASHBOARD_TASK', module: 'myday', detail: `Completed: ${getTaskDisplayTitle(targetTask)}` });
-    showMyDayToast('Work submitted & marked Done!');
+    showSmartToast(`Done: ${getTaskDisplayTitle(targetTask)}`, {
+      type: 'success',
+      undoLabel: 'Undo',
+      onUndo: async () => {
+        await updateDoc(doc(db, 'tasks', targetTask.id), { status: prevStatus, completedAt: null });
+      },
+    });
     if (targetTask.id === activeTask?.id) handleSkip();
     if (isMobile) { setMobileDetailOpen(false); setMobileDetailTask(null); }
   };
@@ -396,16 +405,25 @@ const MyDay = () => {
       const prioColor = task.priority === 'High' ? '#DC2626' : task.priority === 'Medium' ? '#D97706' : '#059669';
       const prioBg = task.priority === 'High' ? '#FEF2F2' : task.priority === 'Medium' ? '#FFFBEB' : '#ECFDF5';
       return (
-        <div
+        <SwipeableRow
           key={task.id}
+          rightLabel="Done"
+          rightColor="#059669"
+          onSwipeRight={() => handleSubmitResponse(task)}
+          leftLabel="Alarm"
+          leftColor="#7C3AED"
+          leftIcon={<AlarmClock size={16} />}
+          onSwipeLeft={() => openAlarmForTask(task)}
+        >
+        <div
           {...longPress.bind(() => setLongPressTask(task))}
           onClick={longPress.guardClick(() => openDetail(task))}
           style={{
-            background: '#FFFFFF',
+            background: 'var(--evo-surface, #FFFFFF)',
             borderRadius: '16px',
             padding: '13px 14px',
-            boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
-            border: task.reopenReason ? '1.5px solid #F59E0B' : '1px solid rgba(15,23,42,0.05)',
+            boxShadow: 'var(--evo-shadow-sm, 0 1px 4px rgba(15,23,42,0.06))',
+            border: task.reopenReason ? '1.5px solid #F59E0B' : '1px solid var(--evo-border, rgba(15,23,42,0.05))',
             display: 'flex',
             flexDirection: 'column',
             gap: '8px',
@@ -458,30 +476,22 @@ const MyDay = () => {
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); openDetail(task); }}
-              style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+              style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--evo-border-strong, #CBD5E1)', background: 'var(--evo-surface, #FFFFFF)', color: 'var(--evo-text, #334155)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
             >
-              + Link / Open
+              Open
             </button>
-            {!dl.hasDeadline && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }}
-                title="Set Personal Alarm"
-                style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', color: '#6D28D9', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
-              >
-                <AlarmClock size={13} /> Alarm
-              </button>
-            )}
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); setAuditTask(task); }}
-              title="Who assigned this task"
-              style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', color: '#475569', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+              onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }}
+              aria-label="Set Personal Alarm"
+              title="Set Personal Alarm"
+              style={{ width: 36, height: 36, borderRadius: '10px', border: '1px solid var(--evo-border, #E2E8F0)', background: 'var(--evo-purple-soft, #F5F3FF)', color: 'var(--evo-purple, #6D28D9)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
             >
-              Info
+              <AlarmClock size={15} />
             </button>
           </div>
         </div>
+        </SwipeableRow>
       );
     };
 
@@ -496,7 +506,7 @@ const MyDay = () => {
               className={`evo-seg-btn ${!historyMode ? 'active' : ''}`}
               onClick={() => { setHistoryMode(false); setCurrentPage(1); setActiveTaskId(null); }}
             >
-              To Do ({!historyMode ? totalPendingAll : myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed').length + stageWorkCount})
+              To Do ({totalPendingAll})
             </button>
             <button
               type="button"
@@ -622,20 +632,23 @@ const MyDay = () => {
           )}
         </div>
 
-        {/* ── Task Detail Bottom Sheet ─────────────────── */}
-        {mobileDetailOpen && mobileDetailTask && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setMobileDetailOpen(false)} />
-            <div className="mob-sheet">
-              {/* Sheet Nav */}
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setMobileDetailOpen(false)}>Cancel</button>
-                <span className="mob-sheet__title">Task Detail</span>
-                <div style={{ minWidth:60 }} />
+        {/* ── Task Detail Bottom Sheet (Native Finger-Drag!) ─────────────── */}
+        <MobileBottomSheet
+          open={Boolean(mobileDetailOpen && mobileDetailTask)}
+          onClose={() => setMobileDetailOpen(false)}
+          maxWidth="540px"
+          maxHeight="90dvh"
+          header={
+            mobileDetailTask && (
+              <div>
+                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC' }}>{mobileDetailTask.clientId ? getClientName(mobileDetailTask) : 'My Day Task'}</div>
+                <div style={{ fontSize: '16.5px', fontWeight: 800, color: 'var(--evo-text, #0F172A)', lineHeight: 1.25 }}>{getTaskDisplayTitle(mobileDetailTask)}</div>
               </div>
-
-              {/* Sheet Body */}
-              <div className="mob-sheet__body">
+            )
+          }
+        >
+          {mobileDetailTask && (
+            <div style={{ paddingBottom: 'calc(28px + env(safe-area-inset-bottom))' }}>
                 {/* Live Deadline Countdown Banner + 1-Tap Set Alarm */}
                 {(() => {
                   const dl = getTaskDeadlineInfo(mobileDetailTask);
@@ -794,7 +807,6 @@ const MyDay = () => {
                 )}
 
                 <div className="mob-spacer-lg" />
-              </div>
 
               {/* Sheet Footer with Prev/Next Focus Stepper */}
               <div className="mob-sheet__footer" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -830,7 +842,7 @@ const MyDay = () => {
                 ) : mobileDetailTask.status !== 'pending_edit' ? (
                   <button className="mob-btn mob-btn--ghost"
                     onClick={() => handleUndo(mobileDetailTask)}>
-                    ↩ Reopen Task
+                    Reopen Task
                   </button>
                 ) : (
                   <button className="mob-btn mob-btn--ghost" disabled>
@@ -839,26 +851,22 @@ const MyDay = () => {
                 )}
               </div>
             </div>
-          </>,
-          document.body
-        )}
+          )}
+        </MobileBottomSheet>
 
-        {/* ── Inline Personal Task Alarm Bottom Sheet ────────────── */}
-        {alarmModalTask && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setAlarmModalTask(null)} style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 1001 }} />
-            <div className="mob-sheet" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1002 }}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setAlarmModalTask(null)}>Cancel</button>
-                <span className="mob-sheet__title">Set Personal Alarm</span>
-                <button className="mob-sheet__confirm" disabled={alarmSaving} onClick={handleSavePersonalAlarm}>
-                  {alarmSaving ? 'Saving…' : 'Save'}
-                </button>
+        {/* ── Inline Personal Task Alarm Bottom Sheet (Native Finger-Drag!) ──── */}
+        <MobileBottomSheet
+          open={Boolean(alarmModalTask)}
+          onClose={() => setAlarmModalTask(null)}
+          disabled={alarmSaving}
+          maxWidth="500px"
+          header={<div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>Set Personal Alarm</div>}
+        >
+          {alarmModalTask && (
+            <div style={{ padding: '14px 16px calc(30px + env(safe-area-inset-bottom))' }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--evo-text, #0F172A)', marginBottom: 12 }}>
+                {getTaskDisplayTitle(alarmModalTask)}
               </div>
-              <div className="mob-sheet__body" style={{ padding: '14px 16px 24px' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: '#0F172A', marginBottom: 12 }}>
-                  {getTaskDisplayTitle(alarmModalTask)}
-                </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                   {[
                     { label: '+15 min', offsetMin: 15 },
@@ -911,10 +919,8 @@ const MyDay = () => {
                   <AlarmClock size={18} /> {alarmSaving ? 'Scheduling…' : 'Set Alarm & Alert Me'}
                 </button>
               </div>
-            </div>
-          </>,
-          document.body
-        )}
+          )}
+        </MobileBottomSheet>
 
         {/* Long-Press Quick Actions Sheet (Native Finger-Drag to Close) */}
         <MobileBottomSheet
@@ -984,38 +990,34 @@ const MyDay = () => {
 
         {myDayToast && <div className="eb-toast">{myDayToast}</div>}
 
-        {/* ── Task Assignment Info Bottom Sheet ───────────── */}
-        {auditTask && createPortal(
-          <>
-            <div className="mob-overlay" onClick={() => setAuditTask(null)} style={{ position: 'fixed', inset: 0, zIndex: 1003 }} />
-            <div className="mob-sheet" style={{ position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1004 }}>
-              <div className="mob-sheet__nav">
-                <button className="mob-sheet__cancel" onClick={() => setAuditTask(null)}>Close</button>
-                <span className="mob-sheet__title">Task Assignment Info</span>
-                <div style={{ minWidth: 50 }} />
+        {/* ── Task Assignment Info Bottom Sheet (Native Finger-Drag!) ───────── */}
+        <MobileBottomSheet
+          open={Boolean(auditTask)}
+          onClose={() => setAuditTask(null)}
+          maxWidth="480px"
+          header={<div style={{ fontSize: 16, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>Task Assignment Info</div>}
+        >
+          {auditTask && (
+            <div style={{ padding: '14px 16px calc(30px + env(safe-area-inset-bottom))' }}>
+              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--evo-text, #0F172A)', marginBottom: 12 }}>
+                {getTaskDisplayTitle(auditTask)}
               </div>
-              <div className="mob-sheet__body" style={{ padding: '14px 16px 24px' }}>
-                <div style={{ fontSize: 15, fontWeight: 800, color: '#0F172A', marginBottom: 12 }}>
-                  {getTaskDisplayTitle(auditTask)}
-                </div>
-                {(() => {
-                  const audit = getMyDayAudit(auditTask);
-                  return (
-                    <div className="mob-form-group" style={{ marginBottom: 14 }}>
-                      <div className="mob-form-row"><span className="mob-form-label">Assigned To</span><span style={{ fontWeight: 700, color: '#0F172A' }}>{audit.assignedTo}</span></div>
-                      <div className="mob-form-row"><span className="mob-form-label">Assigned By</span><span style={{ fontWeight: 700, color: '#0066CC' }}>{audit.assignedBy}</span></div>
-                      <div className="mob-form-row" style={{ borderBottom: 'none' }}><span className="mob-form-label">Assigned / Created</span><span style={{ fontWeight: 600, color: '#334155', fontSize: 13 }}>{audit.assignedWhen}</span></div>
-                    </div>
-                  );
-                })()}
-                <button type="button" className="mob-btn mob-btn--blue" onClick={() => { const t = auditTask; setAuditTask(null); openDetail(t); }}>
-                  Open Full Task
-                </button>
-              </div>
+              {(() => {
+                const audit = getMyDayAudit(auditTask);
+                return (
+                  <div className="mob-form-group" style={{ marginBottom: 14 }}>
+                    <div className="mob-form-row"><span className="mob-form-label">Assigned To</span><span style={{ fontWeight: 700, color: 'var(--evo-text, #0F172A)' }}>{audit.assignedTo}</span></div>
+                    <div className="mob-form-row"><span className="mob-form-label">Assigned By</span><span style={{ fontWeight: 700, color: '#0066CC' }}>{audit.assignedBy}</span></div>
+                    <div className="mob-form-row" style={{ borderBottom: 'none' }}><span className="mob-form-label">Assigned / Created</span><span style={{ fontWeight: 600, color: 'var(--evo-text-muted, #334155)', fontSize: 13 }}>{audit.assignedWhen}</span></div>
+                  </div>
+                );
+              })()}
+              <button type="button" className="mob-btn mob-btn--blue" onClick={() => { const t = auditTask; setAuditTask(null); openDetail(t); }}>
+                Open Full Task
+              </button>
             </div>
-          </>,
-          document.body
-        )}
+          )}
+        </MobileBottomSheet>
       </div>
     );
   }

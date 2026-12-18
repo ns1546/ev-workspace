@@ -39,6 +39,9 @@ import DelayReportSheet from './DelayReportSheet';
 import AutoGrowTextarea from '../components/AutoGrowTextarea';
 import MobileExpandableText from '../components/MobileExpandableText';
 import MobileBottomSheet from '../components/MobileBottomSheet';
+import SwipeableRow from '../components/ui/SwipeableRow';
+import { AnimatedCounter, StaggerCard } from '../components/ui/PageTransition';
+import { showSmartToast } from '../utils/themeManager';
 import { useLongPressManager } from '../hooks/useLongPress';
 
 function getDuePill(dueDate, isDone, todayStr, isUnassigned = false) {
@@ -396,6 +399,7 @@ export default function UnifiedWorkStream({
       const now = Date.now();
       if (item.kind === 'task') {
         const t = item.raw;
+        const prevStatus = t.status || 'Pending';
         const submittedLate = Boolean(t.dueDate && todayStr > t.dueDate);
         await updateDoc(doc(db, 'tasks', t.id), {
           status: 'Done',
@@ -412,7 +416,13 @@ export default function UnifiedWorkStream({
           type: 'success',
         });
         logActivity?.({ action: 'SUBMIT_TASK', module: 'evoboard', detail: `Completed: ${item.title}` });
-        onToast?.('Marked Done!');
+        showSmartToast(`Done: ${item.title}`, {
+          type: 'success',
+          undoLabel: 'Undo',
+          onUndo: async () => {
+            await updateDoc(doc(db, 'tasks', t.id), { status: prevStatus, completedAt: null });
+          },
+        });
       } else if (item.activeStage) {
         const action = item.isPendingVerify
           ? 'verify_approve'
@@ -709,21 +719,21 @@ export default function UnifiedWorkStream({
       <div style={{ padding: '2px 12px 6px', flexShrink: 0 }}>
         <div
           style={{
-            background: '#FFFFFF',
+            background: 'var(--evo-surface, #FFFFFF)',
             borderRadius: '16px',
             padding: '5px',
-            border: '1px solid rgba(15,23,42,0.06)',
-            boxShadow: '0 2px 8px rgba(15,23,42,0.04)',
+            border: '1px solid var(--evo-border, rgba(15,23,42,0.06))',
+            boxShadow: 'var(--evo-shadow-sm, 0 2px 8px rgba(15,23,42,0.04))',
             display: 'grid',
             gridTemplateColumns: canSeeAllTasks ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)',
             gap: '4px',
           }}
         >
           {[
-            { key: 'todo', label: 'Active', count: counts.todo, color: '#0066CC', bg: '#EFF6FF' },
-            ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, color: '#D97706', bg: '#FFFBEB' }] : []),
-            { key: 'late', label: 'Late', count: counts.late, color: '#DC2626', bg: '#FEF2F2' },
-            { key: 'done', label: 'Done', count: counts.done, color: '#059669', bg: '#ECFDF5' },
+            { key: 'todo', label: 'Active', count: counts.todo, color: '#0066CC', bg: 'var(--evo-accent-soft, #EFF6FF)' },
+            ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, color: '#D97706', bg: 'var(--evo-warning-soft, #FFFBEB)' }] : []),
+            { key: 'late', label: 'Late', count: counts.late, color: '#DC2626', bg: 'var(--evo-danger-soft, #FEF2F2)' },
+            { key: 'done', label: 'Done', count: counts.done, color: '#059669', bg: 'var(--evo-success-soft, #ECFDF5)' },
           ].map((t) => {
             const active = statusTab === t.key;
             return (
@@ -742,13 +752,13 @@ export default function UnifiedWorkStream({
                   justifyContent: 'center',
                   gap: '1px',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
+                  transition: 'all 0.18s cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
-                <span style={{ fontSize: '17px', fontWeight: 900, color: active ? t.color : '#0F172A', lineHeight: 1.15 }}>
-                  {t.count}
+                <span style={{ fontSize: '17px', fontWeight: 900, color: active ? t.color : 'var(--evo-text, #0F172A)', lineHeight: 1.15 }}>
+                  <AnimatedCounter value={t.count} />
                 </span>
-                <span style={{ fontSize: '10.5px', fontWeight: 700, color: active ? t.color : '#64748B', letterSpacing: '0.01em' }}>
+                <span style={{ fontSize: '10.5px', fontWeight: 700, color: active ? t.color : 'var(--evo-text-subtle, #64748B)', letterSpacing: '0.01em' }}>
                   {t.label}
                 </span>
               </button>
@@ -850,7 +860,7 @@ export default function UnifiedWorkStream({
             </div>
           </div>
         ) : (
-          visibleItems.map((item) => {
+          visibleItems.map((item, idx) => {
             const badge = getBadgeMeta(item.badgeType);
             const due = getDuePill(item.dueDate, item.isDone, todayStr, item.isUnassigned);
             const assignee = item.assigneeId ? userMap[item.assigneeId] : null;
@@ -860,28 +870,42 @@ export default function UnifiedWorkStream({
             const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
 
             return (
-              <div
-                key={`${item.kind}_${item.id}`}
-                {...longPress.bind(() => setLongPressItem(item))}
-                onClick={longPress.guardClick(() => openItemDetail(item))}
-                style={{
-                  background: '#FFFFFF',
-                  borderRadius: '16px',
-                  padding: '13px 14px',
-                  boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
-                  border: item.isPendingVerify
-                    ? '1px solid #C4B5FD'
-                    : item.reopenReason
-                    ? '1px solid #FCD34D'
-                    : '1px solid rgba(15,23,42,0.06)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                  WebkitUserSelect: 'none',
-                }}
-              >
+              <StaggerCard key={`${item.kind}_${item.id}`} index={idx}>
+                <SwipeableRow
+                  disabled={item.isDone || item.isUnassigned}
+                  rightLabel={item.isPendingVerify ? 'Approve' : 'Done'}
+                  rightColor={item.isPendingVerify ? '#7C3AED' : '#059669'}
+                  onSwipeRight={
+                    !item.isDone && !item.isUnassigned
+                      ? () => handleQuickDoneCard({ stopPropagation: () => {} }, item)
+                      : null
+                  }
+                  leftLabel="Edit"
+                  leftColor="#0066CC"
+                  leftIcon={<Edit3 size={16} />}
+                  onSwipeLeft={canSeeAllTasks ? () => openItemDetail(item, true) : () => openItemDetail(item, false)}
+                >
+                  <div
+                    {...longPress.bind(() => setLongPressItem(item))}
+                    onClick={longPress.guardClick(() => openItemDetail(item))}
+                    style={{
+                      background: 'var(--evo-surface, #FFFFFF)',
+                      borderRadius: '16px',
+                      padding: '13px 14px',
+                      boxShadow: 'var(--evo-shadow-sm, 0 1px 4px rgba(15,23,42,0.06))',
+                      border: item.isPendingVerify
+                        ? '1px solid #C4B5FD'
+                        : item.reopenReason
+                        ? '1px solid #FCD34D'
+                        : '1px solid var(--evo-border, rgba(15,23,42,0.06))',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                    }}
+                  >
                 {/* Row 1: Client + Type Badge + Due Pill */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
@@ -1067,7 +1091,9 @@ export default function UnifiedWorkStream({
                     </>
                   )}
                 </div>
-              </div>
+                  </div>
+                </SwipeableRow>
+              </StaggerCard>
             );
           })
         )}

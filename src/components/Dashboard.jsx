@@ -7,6 +7,10 @@ import { Briefcase, CheckSquare, Users, CheckCircle, Activity, BarChart2, PieCha
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend } from 'recharts';
 import useIsMobile from '../hooks/useIsMobile';
 import MobileWorkspaceIntelligence from './MobileWorkspaceIntelligence';
+import { SkeletonKpiStrip, SkeletonList } from './ui/SkeletonLoader';
+import { AnimatedCounter } from './ui/PageTransition';
+import SwipeableRow from './ui/SwipeableRow';
+import { showSmartToast } from '../utils/themeManager';
 import '../index.css';
 
 const Dashboard = () => {
@@ -19,14 +23,15 @@ const Dashboard = () => {
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
   const [team, setTeam] = useState([]);
+  const [dataReady, setDataReady] = useState(false);
 
   const userRole = userData?.role || 'Employee';
   const isAdmin = userRole === 'Admin' || userRole === 'Administrator' || userRole === 'Partner';
 
   useEffect(() => {
     const unsubTasks = onSnapshot(collection(db, 'tasks'), snap => {
-      const data = []; snap.forEach(d => data.push({ id: d.id, ...d.data() })); setTasks(data);
-    });
+      const data = []; snap.forEach(d => data.push({ id: d.id, ...d.data() })); setTasks(data); setDataReady(true);
+    }, () => setDataReady(true));
     const unsubClients = onSnapshot(collection(db, 'clients'), snap => {
       const data = []; snap.forEach(d => data.push({ id: d.id, ...d.data() })); setClients(data);
     });
@@ -42,9 +47,32 @@ const Dashboard = () => {
   if (isMobile) {
     const myTasks = (isAdmin ? tasks : tasks.filter(t => t.assigneeId === currentUser?.uid)).filter(t => t.type !== 'delivery_stage');
     const isTaskDone = (t) => t.status === 'Done' || t.status === 'Completed' || t.status === 'Late Submit';
-    const pending = myTasks.filter(t => !isTaskDone(t));
-    const done    = myTasks.filter(t => isTaskDone(t));
     const todayStr = new Date().toISOString().split('T')[0];
+    const prioRank = { High: 3, Medium: 2, Low: 1 };
+    const pending = myTasks
+      .filter(t => !isTaskDone(t))
+      .sort((a, b) => {
+        const aOver = a.dueDate && a.dueDate < todayStr ? 1 : 0;
+        const bOver = b.dueDate && b.dueDate < todayStr ? 1 : 0;
+        if (aOver !== bOver) return bOver - aOver;
+        const aDue = a.dueDate || '9999-12-31';
+        const bDue = b.dueDate || '9999-12-31';
+        if (aDue !== bDue) return aDue.localeCompare(bDue);
+        return (prioRank[b.priority] || 0) - (prioRank[a.priority] || 0);
+      });
+    const done = myTasks.filter(t => isTaskDone(t));
+    const completeWithUndo = async (t) => {
+      const prevStatus = t.status || 'Pending';
+      const title = t.customName || t.taskName || (t.serviceName ? `${t.serviceName} #${t.sequence || 1}` : 'Task');
+      await updateDoc(doc(db, 'tasks', t.id), { status: 'Done', completedAt: Date.now() });
+      showSmartToast(`Done: ${title}`, {
+        type: 'success',
+        undoLabel: 'Undo',
+        onUndo: async () => {
+          await updateDoc(doc(db, 'tasks', t.id), { status: prevStatus, completedAt: null });
+        },
+      });
+    };
     const todayDone = done.filter(t => {
       try { return t.completedAt && new Date(typeof t.completedAt === 'object' && t.completedAt.toDate ? t.completedAt.toDate() : t.completedAt).toISOString().split('T')[0] === todayStr; }
       catch(e) { return false; }
@@ -111,6 +139,13 @@ const Dashboard = () => {
 
         {/* ── TAB 1: INTELLIGENT OVERVIEW ────────────────── */}
         {(!isAdmin || activeTab === 'overview') && (
+          !dataReady ? (
+            <div style={{ padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <SkeletonKpiStrip cols={2} />
+              <SkeletonKpiStrip cols={2} />
+              <SkeletonList count={3} />
+            </div>
+          ) : (
           <>
             {/* Smart Workspace Intelligence Card */}
             <MobileWorkspaceIntelligence
@@ -147,7 +182,7 @@ const Dashboard = () => {
                   <div className="mob-stat-card__icon" style={{ background: s.bg }}>{s.icon}</div>
                   <div>
                     <div className="mob-stat-card__label">{s.label}</div>
-                    <div className="mob-stat-card__value">{s.value}</div>
+                    <div className="mob-stat-card__value"><AnimatedCounter value={s.value} /></div>
                   </div>
                 </div>
               ))}
@@ -179,9 +214,10 @@ const Dashboard = () => {
                         <div style={{ width: '100%', maxWidth: 26, height: 32, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', background: '#F1F5F9', borderRadius: 6, overflow: 'hidden' }}>
                           <div style={{
                             width: '100%',
-                            height: `${Math.max(12, Math.round((d.count / max7) * 100))}%`,
-                            background: d.isToday ? '#0066CC' : (d.count > 0 ? '#34C759' : '#CBD5E1'),
+                            height: d.count > 0 ? `${Math.max(16, Math.round((d.count / max7) * 100))}%` : '4px',
+                            background: d.isToday ? '#0066CC' : (d.count > 0 ? '#10B981' : '#CBD5E1'),
                             borderRadius: 6,
+                            transition: 'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
                           }} />
                         </div>
                         <span style={{ fontSize: 10.5, fontWeight: d.isToday ? 800 : 600, color: d.isToday ? '#0066CC' : '#94A3B8' }}>{d.day}</span>
@@ -211,27 +247,40 @@ const Dashboard = () => {
                     const pc = pColor(t.priority);
                     const isOverdue = t.dueDate && t.dueDate < todayStr;
                     return (
-                      <div key={t.id} className="mob-task-row" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'myday' } }))}>
-                        <button
-                          type="button"
-                          aria-label="Complete task"
-                          className="mob-task-row__check"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateDoc(doc(db, 'tasks', t.id), { status: 'Done', completedAt: Date.now() }).catch(console.error);
+                      <SwipeableRow
+                        key={t.id}
+                        borderRadius="0px"
+                        rightLabel="Done"
+                        onSwipeRight={() => completeWithUndo(t).catch(console.error)}
+                      >
+                        <div
+                          className="mob-task-row"
+                          onClick={() => {
+                            window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'evoboard' } }));
+                            setTimeout(() => window.dispatchEvent(new CustomEvent('open-task', { detail: { taskId: t.id } })), 180);
                           }}
-                          style={{ background: '#FFF', cursor: 'pointer', padding: 0 }}
-                        />
-                        <div className="mob-task-row__body">
-                          <div className="mob-task-row__name" style={{ fontWeight: 600, fontSize: 15 }}>{title}</div>
-                          <div className="mob-task-row__meta" style={{ color: isOverdue ? '#FF3B30' : '#8E8E93', fontWeight: isOverdue ? 700 : 500 }}>
-                            {t.dueDate ? (isOverdue ? `Overdue · ${t.dueDate}` : `Due ${t.dueDate}`) : (t.status || 'Pending')}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Complete task"
+                            className="mob-task-row__check"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              completeWithUndo(t).catch(console.error);
+                            }}
+                            style={{ background: 'var(--evo-surface, #FFF)', cursor: 'pointer', padding: 0 }}
+                          />
+                          <div className="mob-task-row__body">
+                            <div className="mob-task-row__name" style={{ fontWeight: 600, fontSize: 15 }}>{title}</div>
+                            <div className="mob-task-row__meta" style={{ color: isOverdue ? '#EF4444' : '#64748B', fontWeight: isOverdue ? 700 : 500 }}>
+                              {t.dueDate ? (isOverdue ? `Overdue · ${t.dueDate}` : `Due ${t.dueDate}`) : (t.status || 'Pending')}
+                            </div>
                           </div>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: pc, background: `${pc}18`, padding: '3px 8px', borderRadius: 8, flexShrink: 0 }}>
+                            {t.priority || 'Normal'}
+                          </span>
                         </div>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: pc, background: `${pc}18`, padding: '3px 8px', borderRadius: 8, flexShrink: 0 }}>
-                          {t.priority || 'Normal'}
-                        </span>
-                      </div>
+                      </SwipeableRow>
                     );
                   })}
                 </div>
@@ -248,7 +297,15 @@ const Dashboard = () => {
                 )}
               </>
             )}
+            {pending.length === 0 && (
+              <div style={{ margin: '12px 16px 0', background: 'var(--evo-surface, #FFFFFF)', borderRadius: 18, padding: '24px 18px', textAlign: 'center', border: '1px solid var(--evo-border, rgba(15,23,42,0.06))' }}>
+                <CheckCircle size={32} color="#10B981" style={{ marginBottom: 8 }} />
+                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>All caught up</div>
+                <div style={{ fontSize: 12.5, color: 'var(--evo-text-subtle, #64748B)', marginTop: 3 }}>Zero pending tasks right now.</div>
+              </div>
+            )}
           </>
+          )
         )}
 
         {/* ── TAB 2: TEAM ANALYTICS (Admin) ──────────────── */}

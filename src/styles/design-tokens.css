@@ -1,0 +1,278 @@
+/* ============================================================================
+   EVORISE OS 4.0 — Unified Design Tokens, Dark Mode & Motion Primitives
+   ============================================================================ */
+
+:root {
+  /* Typography */
+  --evo-font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --evo-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Light Mode Surfaces */
+  --evo-canvas: #F4F7FB;
+  --evo-surface: #FFFFFF;
+  --evo-surface-2: #F8FAFC;
+  --evo-surface-hover: #F1F5F9;
+  --evo-glass: rgba(255, 255, 255, 0.84);
+  --bg-panel: #FFFFFF;
+
+  /* Borders */
+  --evo-border: rgba(15, 23, 42, 0.07);
+  --evo-border-strong: rgba(15, 23, 42, 0.13);
+
+  /* Typography Colors */
+  --evo-text: #0F172A;
+  --evo-text-muted: #475569;
+  --evo-text-subtle: #64748B;
+
+  /* Single Primary Brand Accent + Semantic Status */
+  --evo-accent: #0066CC;
+  --evo-accent-hover: #0052A3;
+  --evo-accent-soft: rgba(0, 102, 204, 0.10);
+  --evo-accent-border: rgba(0, 102, 204, 0.24);
+
+  --evo-success: #059669;
+  --evo-success-soft: #ECFDF5;
+  --evo-warning: #D97706;
+  --evo-warning-soft: #FFFBEB;
+  --evo-danger: #DC2626;
+  --evo-danger-soft: #FEF2F2;
+  --evo-purple: #7C3AED;
+  --evo-purple-soft: #F5F3FF;
+  --evo-orange: #EA580C;
+  --evo-orange-soft: #FFF7ED;
+
+  /* Radii Scale (Consistent System) */
+  --evo-radius-sm: 10px;
+  --evo-radius-md: 14px;
+  --evo-radius-lg: 18px;
+  --evo-radius-xl: 24px;
+  --evo-radius-pill: 999px;
+
+  /* Tinted Shadows */
+  --evo-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --evo-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --evo-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --evo-shadow-sheet: 0 -14px 44px rgba(15, 23, 42, 0.22);
+
+  /* Strict 6-Tier Z-Index Scale */
+  --z-nav: 200;
+  --z-fab: 300;
+  --z-mascot: 9900;
+  --z-island: 9950;
+  --z-sheet: 10100;
+  --z-toast: 10250;
+
+  /* Skeleton Shimmer Colors */
+  --evo-skel-base: #E8EEF5;
+  --evo-skel-shine: #F4F7FB;
+}
+
+/* ============================================================================
+   DARK MODE — Refined Deep Slate-Navy (Zero Pure #000000)
+   ============================================================================ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --evo-canvas: #0B1120;
+  --evo-surface: #131C2E;
+  --evo-surface-2: #1B263B;
+  --evo-surface-hover: #24324B;
+  --evo-glass: rgba(19, 28, 46, 0.88);
+  --bg-panel: #131C2E;
+  --bg-matte: #0B1120;
+  --bg-gradient: linear-gradient(145deg, #090F1D 0%, #0F172A 50%, #111C33 100%);
+
+  --evo-border: rgba(148, 163, 184, 0.14);
+  --evo-border-strong: rgba(148, 163, 184, 0.24);
+
+  --evo-text: #F1F5F9;
+  --evo-text-muted: #CBD5E1;
+  --evo-text-subtle: #94A3B8;
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-tertiary: #94A3B8;
+  --text-hint: #64748B;
+
+  --evo-accent: #3B82F6;
+  --evo-accent-hover: #2563EB;
+  --evo-accent-soft: rgba(59, 130, 246, 0.18);
+  --evo-accent-border: rgba(59, 130, 246, 0.36);
+
+  --evo-success: #34D399;
+  --evo-success-soft: rgba(16, 185, 129, 0.15);
+  --evo-warning: #FBBF24;
+  --evo-warning-soft: rgba(245, 158, 11, 0.15);
+  --evo-danger: #F87171;
+  --evo-danger-soft: rgba(239, 68, 68, 0.16);
+  --evo-purple: #A78BFA;
+  --evo-purple-soft: rgba(139, 92, 246, 0.16);
+  --evo-orange: #FB923C;
+  --evo-orange-soft: rgba(249, 115, 22, 0.16);
+
+  --evo-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --evo-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --evo-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --evo-shadow-sheet: 0 -14px 48px rgba(0, 0, 0, 0.55);
+
+  --evo-skel-base: #1B263B;
+  --evo-skel-shine: #27354F;
+}
+
+/* Dark mode harmony for core layout shells */
+html[data-theme="dark"] body {
+  background: var(--evo-canvas) !important;
+  color: var(--evo-text) !important;
+}
+
+html[data-theme="dark"] .mob-page,
+html[data-theme="dark"] .main-content {
+  background: var(--evo-canvas) !important;
+  color: var(--evo-text) !important;
+}
+
+html[data-theme="dark"] .mobile-app-bar,
+html[data-theme="dark"] .mobile-bottom-nav,
+html[data-theme="dark"] .glass-panel,
+html[data-theme="dark"] .matte-3d,
+html[data-theme="dark"] .mob-group,
+html[data-theme="dark"] .mob-form-group,
+html[data-theme="dark"] .mob-card,
+html[data-theme="dark"] .evo-mob-card,
+html[data-theme="dark"] .mob-more-group-card,
+html[data-theme="dark"] .mob-hub-tile {
+  background: var(--evo-surface) !important;
+  border-color: var(--evo-border) !important;
+  color: var(--evo-text) !important;
+}
+
+html[data-theme="dark"] .mobile-app-bar__title,
+html[data-theme="dark"] .mob-task-row__name,
+html[data-theme="dark"] .mob-hub-tile__label,
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] h4 {
+  color: var(--evo-text) !important;
+}
+
+html[data-theme="dark"] .mobile-app-bar__subtitle,
+html[data-theme="dark"] .mob-task-row__meta,
+html[data-theme="dark"] .mob-sec-hdr {
+  color: var(--evo-text-subtle) !important;
+}
+
+html[data-theme="dark"] .mobile-icon-btn,
+html[data-theme="dark"] .mobile-app-bar__back {
+  background: var(--evo-surface-2) !important;
+  color: var(--evo-text) !important;
+  border-color: var(--evo-border) !important;
+}
+
+html[data-theme="dark"] .evo-seg-bar {
+  background: var(--evo-surface-2) !important;
+}
+
+html[data-theme="dark"] .evo-seg-btn.active {
+  background: var(--evo-surface) !important;
+  color: var(--evo-accent) !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  color: var(--evo-text);
+}
+
+/* ============================================================================
+   TYPOGRAPHY & NUMERIC PRECISION
+   ============================================================================ */
+body {
+  font-family: var(--evo-font-sans);
+}
+
+h1, h2, h3, .mobile-app-bar__title {
+  font-family: var(--evo-font-display);
+}
+
+.evo-num,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   SHIMMER SKELETON & MOTION UTILITIES (GPU-ONLY)
+   ============================================================================ */
+@keyframes evo-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.evo-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--evo-skel-base) 25%,
+    var(--evo-skel-shine) 50%,
+    var(--evo-skel-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: evo-shimmer 1.35s ease-in-out infinite;
+  border-radius: 10px;
+}
+
+/* Real sliding toggle switch (GPU transform, zero layout thrash) */
+.evo-switch {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: #CBD5E1;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+
+.evo-switch[data-checked="true"] {
+  background: var(--evo-accent);
+}
+
+.evo-switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.22);
+  transform: translateX(0);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.evo-switch[data-checked="true"] .evo-switch__thumb {
+  transform: translateX(20px);
+}
+
+/* Subtle screen-brightness dimmer overlay (replaces broken root.style.filter!) */
+.evo-brightness-dimmer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10400;
+  background: #000000;
+  transition: opacity 0.15s ease;
+}
+
+/* Respect accessibility reduced-motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

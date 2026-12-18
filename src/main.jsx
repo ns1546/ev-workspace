@@ -2,7 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import './index.css';
+import { initThemeMode } from './utils/themeManager';
 import App from './App.jsx';
+
+initThemeMode();
 import Login from './Login.jsx';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { GlobalStateProvider } from './contexts/GlobalStateContext';

@@ -14,7 +14,7 @@ export default function MobileBottomSheet({
   disabled = false,
   maxWidth = '540px',
   maxHeight = '90dvh',
-  background = '#F2F2F7',
+  background = 'var(--evo-canvas, #F4F7FB)',
   zIndex = 10100,
   header = null,
   children,
@@ -138,9 +138,9 @@ export default function MobileBottomSheet({
             handleTouchEnd();
           }}
           style={{
-            background: '#FFFFFF',
+            background: 'var(--evo-surface, #FFFFFF)',
             padding: header ? '8px 16px 12px' : '10px 16px 6px',
-            borderBottom: header ? '0.5px solid #E2E8F0' : 'none',
+            borderBottom: header ? '0.5px solid var(--evo-border, #E2E8F0)' : 'none',
             flexShrink: 0,
             touchAction: 'none',
             cursor: 'grab',

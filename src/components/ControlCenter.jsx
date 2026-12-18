@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Wifi, Cast, Monitor, Volume2, Play, Pause, SkipForward, SkipBack, BellOff, Focus, Power, AlignJustify, Lock, X, ShieldAlert } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Wifi, Cast, Monitor, Volume2, Play, Pause, SkipForward, SkipBack, BellOff, Focus, Power, AlignJustify, Lock, ShieldAlert, Sun, Moon, Laptop } from 'lucide-react';
 import { useSettings } from '../contexts/SettingsContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { openNativePowerLab, isNativeKotlinApp } from '../utils/nativeAlertBridge';
+import { applyThemeMode, getSavedThemeMode, showSmartToast } from '../utils/themeManager';
+import MobileBottomSheet from './MobileBottomSheet';
 
 const ControlCenter = ({ isOpen, onClose, logout }) => {
   const { settings } = useSettings();
@@ -14,6 +17,7 @@ const ControlCenter = ({ isOpen, onClose, logout }) => {
   const [cozyView, setCozyView] = useState(document.body.classList.contains('compact-view'));
   const [dnd, setDnd] = useState(localStorage.getItem('evorise-dnd') === 'true');
   const [focusMode, setFocusMode] = useState(false);
+  const [themeMode, setThemeMode] = useState(() => getSavedThemeMode());
   
   // Sliders
   const [volume, setVolume] = useState(80);
@@ -58,13 +62,17 @@ const ControlCenter = ({ isOpen, onClose, logout }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onClose]);
 
-  // Brightness effect
+  // Safe Brightness Dimmer (never sets filter on #root, which broke position:fixed!)
   useEffect(() => {
     const root = document.getElementById('root');
-    if (root) {
-      root.style.filter = brightness < 100 ? `brightness(${brightness}%)` : '';
-    }
-  }, [brightness]);
+    if (root && root.style.filter) root.style.filter = '';
+  }, []);
+
+  const handleThemeSelect = (nextMode) => {
+    setThemeMode(nextMode);
+    applyThemeMode(nextMode);
+    showSmartToast(`Theme set to ${nextMode.charAt(0).toUpperCase() + nextMode.slice(1)}`, { type: 'info' });
+  };
 
   // Audio effect
   useEffect(() => {
@@ -123,132 +131,172 @@ const ControlCenter = ({ isOpen, onClose, logout }) => {
     onClose();
   };
 
-  if (!isOpen) return null;
+  const dimmerOverlay = brightness < 100
+    ? createPortal(
+        <div
+          className="evo-brightness-dimmer"
+          style={{ opacity: Math.min(0.65, (100 - brightness) / 100) }}
+        />,
+        document.body
+      )
+    : null;
+
+  if (!isOpen) return dimmerOverlay;
 
   if (isMobile) {
     return (
-      <div
-        className="mobile-bottom-sheet-overlay"
-        style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(6px)', zIndex: 99999, display: 'flex', alignItems: 'flex-end' }}
-        onClick={onClose}
-      >
-        <div
-          className="mobile-bottom-sheet"
-          style={{ width: '100%', padding: '0 16px calc(24px + env(safe-area-inset-bottom))', maxHeight: '85dvh', overflowY: 'auto' }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="mobile-more-sheet__handle" />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0 14px' }}>
+      <>
+        {dimmerOverlay}
+        <MobileBottomSheet
+          open={isOpen}
+          onClose={onClose}
+          maxWidth="520px"
+          maxHeight="86dvh"
+          header={
             <div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>Control Center</div>
-              <div style={{ fontSize: 12, color: '#64748B', fontWeight: 500 }}>Quick workspace & alert controls</div>
+              <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--evo-text, #0F172A)', letterSpacing: '-0.02em' }}>Control Center</div>
+              <div style={{ fontSize: 12, color: 'var(--evo-text-subtle, #64748B)', fontWeight: 500 }}>Theme, alerts &amp; quick workspace controls</div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: '#E5E5EA', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-            >
-              <X size={18} color="#0F172A" />
-            </button>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-            <button
-              type="button"
-              onClick={toggleDnd}
-              style={{
-                padding: '14px', borderRadius: 16, border: '1px solid rgba(15,23,42,0.07)',
-                background: dnd ? '#0066CC' : '#FFFFFF', color: dnd ? '#FFFFFF' : '#0F172A',
-                display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
-              }}
-            >
-              <BellOff size={20} />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Do Not Disturb</div>
-                <div style={{ fontSize: 11.5, opacity: 0.75 }}>{dnd ? 'Silenced' : 'Active Alerts'}</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleCozyView}
-              style={{
-                padding: '14px', borderRadius: 16, border: '1px solid rgba(15,23,42,0.07)',
-                background: cozyView ? '#0066CC' : '#FFFFFF', color: cozyView ? '#FFFFFF' : '#0F172A',
-                display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
-              }}
-            >
-              <AlignJustify size={20} />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Density</div>
-                <div style={{ fontSize: 11.5, opacity: 0.75 }}>{cozyView ? 'Compact' : 'Comfortable'}</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              style={{
-                padding: '14px', borderRadius: 16, border: '1px solid rgba(15,23,42,0.07)',
-                background: isPlaying ? '#FF6820' : '#FFFFFF', color: isPlaying ? '#FFFFFF' : '#0F172A',
-                display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
-              }}
-            >
-              {isPlaying ? <Pause size={20} /> : <Play size={20} />}
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Focus Audio</div>
-                <div style={{ fontSize: 11.5, opacity: 0.75 }}>{isPlaying ? 'Playing Lofi' : 'Paused'}</div>
-              </div>
-            </button>
-
-            <div
-              style={{
-                padding: '14px', borderRadius: 16, border: '1px solid rgba(15,23,42,0.07)',
-                background: '#FFFFFF', color: '#0F172A',
-                display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
-              }}
-            >
-              <Wifi size={20} color={wifi ? '#34C759' : '#FF3B30'} />
-              <div>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Connection</div>
-                <div style={{ fontSize: 11.5, color: wifi ? '#34C759' : '#FF3B30', fontWeight: 600 }}>{wifi ? 'Online · Synced' : 'Offline'}</div>
+          }
+        >
+          <div style={{ padding: '14px 16px calc(28px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* Theme Selector: Light / Dark / Auto */}
+            <div style={{ background: 'var(--evo-surface, #FFFFFF)', borderRadius: 16, padding: 10, border: '1px solid var(--evo-border, rgba(15,23,42,0.07))' }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--evo-text-subtle, #64748B)', textTransform: 'uppercase', marginBottom: 7, paddingLeft: 2 }}>Appearance</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, background: 'var(--evo-surface-2, #F1F5F9)', padding: 4, borderRadius: 12 }}>
+                {[
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'system', label: 'Auto', icon: Laptop },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = themeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleThemeSelect(opt.id)}
+                      style={{
+                        padding: '8px 6px',
+                        borderRadius: 9,
+                        border: 'none',
+                        background: active ? 'var(--evo-surface, #FFFFFF)' : 'transparent',
+                        color: active ? 'var(--evo-accent, #0066CC)' : 'var(--evo-text-subtle, #64748B)',
+                        boxShadow: active ? '0 1px 4px rgba(15,23,42,0.1)' : 'none',
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Icon size={14} /> {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
 
-          {isNativeKotlinApp() && (
-            <button
-              type="button"
-              onClick={() => { openNativePowerLab(); onClose(); }}
-              style={{
-                width: '100%', padding: '13px 16px', borderRadius: 14, border: 'none',
-                background: 'linear-gradient(135deg, #0066CC, #004FA3)', color: '#FFFFFF',
-                fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 10, cursor: 'pointer',
-              }}
-            >
-              <ShieldAlert size={18} />
-              <span>Open Alert Shield Power Lab</span>
-            </button>
-          )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button
+                type="button"
+                onClick={toggleDnd}
+                style={{
+                  padding: '14px', borderRadius: 16, border: '1px solid var(--evo-border, rgba(15,23,42,0.07))',
+                  background: dnd ? 'var(--evo-accent, #0066CC)' : 'var(--evo-surface, #FFFFFF)', color: dnd ? '#FFFFFF' : 'var(--evo-text, #0F172A)',
+                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
+                }}
+              >
+                <BellOff size={20} />
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>Do Not Disturb</div>
+                  <div style={{ fontSize: 11.5, opacity: 0.75 }}>{dnd ? 'Silenced' : 'Active Alerts'}</div>
+                </div>
+              </button>
 
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button
-              type="button"
-              onClick={() => { window.dispatchEvent(new CustomEvent('lock-os')); onClose(); }}
-              style={{ flex: 1, padding: '12px', borderRadius: 14, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0F172A', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}
-            >
-              <Lock size={15} /> Lock OS
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              style={{ flex: 1, padding: '12px', borderRadius: 14, border: 'none', background: 'rgba(255,59,48,0.1)', color: '#FF3B30', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}
-            >
-              <Power size={15} /> Sign Out
-            </button>
+              <button
+                type="button"
+                onClick={toggleCozyView}
+                style={{
+                  padding: '14px', borderRadius: 16, border: '1px solid var(--evo-border, rgba(15,23,42,0.07))',
+                  background: cozyView ? 'var(--evo-accent, #0066CC)' : 'var(--evo-surface, #FFFFFF)', color: cozyView ? '#FFFFFF' : 'var(--evo-text, #0F172A)',
+                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
+                }}
+              >
+                <AlignJustify size={20} />
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>Density</div>
+                  <div style={{ fontSize: 11.5, opacity: 0.75 }}>{cozyView ? 'Compact' : 'Comfortable'}</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPlaying(!isPlaying)}
+                style={{
+                  padding: '14px', borderRadius: 16, border: '1px solid var(--evo-border, rgba(15,23,42,0.07))',
+                  background: isPlaying ? '#EA580C' : 'var(--evo-surface, #FFFFFF)', color: isPlaying ? '#FFFFFF' : 'var(--evo-text, #0F172A)',
+                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, cursor: 'pointer',
+                }}
+              >
+                {isPlaying ? <Pause size={20} /> : <Play size={20} />}
+                <div style={{ textAlign: 'left' }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>Focus Audio</div>
+                  <div style={{ fontSize: 11.5, opacity: 0.75 }}>{isPlaying ? 'Playing Lofi' : 'Paused'}</div>
+                </div>
+              </button>
+
+              <div
+                style={{
+                  padding: '14px', borderRadius: 16, border: '1px solid var(--evo-border, rgba(15,23,42,0.07))',
+                  background: 'var(--evo-surface, #FFFFFF)', color: 'var(--evo-text, #0F172A)',
+                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
+                }}
+              >
+                <Wifi size={20} color={wifi ? '#10B981' : '#EF4444'} />
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>Connection</div>
+                  <div style={{ fontSize: 11.5, color: wifi ? '#10B981' : '#EF4444', fontWeight: 600 }}>{wifi ? 'Online · Synced' : 'Offline'}</div>
+                </div>
+              </div>
+            </div>
+
+            {isNativeKotlinApp() && (
+              <button
+                type="button"
+                onClick={() => { openNativePowerLab(); onClose(); }}
+                style={{
+                  width: '100%', padding: '13px 16px', borderRadius: 14, border: 'none',
+                  background: 'linear-gradient(135deg, #0066CC, #004FA3)', color: '#FFFFFF',
+                  fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer',
+                }}
+              >
+                <ShieldAlert size={18} />
+                <span>Open Alert Shield Power Lab</span>
+              </button>
+            )}
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => { window.dispatchEvent(new CustomEvent('lock-os')); onClose(); }}
+                style={{ flex: 1, padding: '12px', borderRadius: 14, border: '1px solid var(--evo-border, rgba(15,23,42,0.08))', background: 'var(--evo-surface, #FFFFFF)', color: 'var(--evo-text, #0F172A)', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}
+              >
+                <Lock size={15} /> Lock OS
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                style={{ flex: 1, padding: '12px', borderRadius: 14, border: 'none', background: 'rgba(239,68,68,0.12)', color: '#EF4444', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}
+              >
+                <Power size={15} /> Sign Out
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+        </MobileBottomSheet>
+      </>
     );
   }
 
