@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, ArrowRight, Clock, UserCheck, X } from 'lucide-react';
 import { replanAfterDelay } from './engine';
 import { reassignDeliverableStage, reportStageDelay } from './deliveryActions';
+import AutoGrowTextarea from '../components/AutoGrowTextarea';
 
 const DELAY_REASONS = [
   'Team member busy',
@@ -215,12 +216,13 @@ export default function DelayReportSheet({
           )}
 
           {/* Optional Note */}
-          <input
-            type="text"
+          <AutoGrowTextarea
+            minHeight={44}
+            maxHeight={135}
             placeholder="Optional details (e.g. Cameraman at outdoor shoot until 5pm)"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box' }}
+            style={{ fontSize: '13.5px' }}
           />
 
           {/* Smart Alternative: Quick Reassign instead of delaying */}

@@ -9,6 +9,7 @@ import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
 import Linkify from './Linkify';
 import MobileExpandableText from './MobileExpandableText';
+import AutoGrowTextarea from './AutoGrowTextarea';
 import { useIsMobile } from '../hooks/useIsMobile';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
@@ -773,11 +774,15 @@ const MyDay = () => {
                       </div>
                     )}
                     <p className="mob-sec-hdr">Your Response</p>
-                    <div className="mob-form-group" style={{ marginBottom:0 }}>
-                      <textarea className="mob-form-textarea"
+                    <div className="mob-form-group" style={{ marginBottom:0, padding: '8px' }}>
+                      <AutoGrowTextarea
+                        minHeight={72}
+                        maxHeight={180}
                         value={responseNotes}
                         onChange={e => setResponseNotes(e.target.value)}
-                        placeholder="Type your notes, completion summary..." />
+                        placeholder="Type your notes, completion summary..."
+                        style={{ border: 'none', padding: '6px 8px', fontSize: '15px' }}
+                      />
                     </div>
                   </>
                 )}
@@ -801,8 +806,15 @@ const MyDay = () => {
                   <>
                     <p className="mob-sec-hdr">Submitted Notes</p>
                     <div className="mob-group" style={{ marginBottom:0 }}>
-                      <div style={{ padding:'14px 16px', fontSize:17, lineHeight:1.5, color:'#000' }}>
-                        {mobileDetailTask.submissionNotes}
+                      <div style={{ padding:'14px 16px' }}>
+                        <MobileExpandableText
+                          text={mobileDetailTask.submissionNotes}
+                          title="Submitted Notes"
+                          maxLines={3}
+                          threshold={100}
+                          fontSize={15}
+                          color="#0F172A"
+                        />
                       </div>
                     </div>
                   </>

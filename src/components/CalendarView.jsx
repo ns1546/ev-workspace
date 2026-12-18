@@ -7,6 +7,7 @@ import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { ChevronLeft, ChevronRight, Plus, CheckCircle, Calendar as CalendarIcon, X, Clock, CheckSquare, Trash2, User, Edit2, Check } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile';
+import MobileExpandableText from './MobileExpandableText';
 import '../index.css';
 import { useConfirm } from '../contexts/ConfirmContext';
 
@@ -445,25 +446,17 @@ const CalendarView = () => {
                               {isDone && <Check size={14} color="white" />}
                             </button>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: '14.5px',
-                                  lineHeight: 1.4,
-                                  fontWeight: 600,
-                                  color: isDone ? '#64748B' : '#0F172A',
-                                  textDecoration: isDone ? 'line-through' : 'none',
-                                  ...(isExpanded
-                                    ? { whiteSpace: 'normal', wordBreak: 'break-word' }
-                                    : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }),
-                                }}
-                              >
-                                {title}
-                              </div>
-                              {isLong && (
-                                <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0066CC', marginTop: '3px' }}>
-                                  {isExpanded ? 'Show less' : 'Tap to read full details'}
-                                </div>
-                              )}
+                              <MobileExpandableText
+                                text={title}
+                                title={`${monthNames[currentDate.getMonth()]} ${selectedDayItems.dayNumber} · Task`}
+                                subtitle={`${item.dueTime || 'All Day'} · ${assigneeName}`}
+                                maxLines={2}
+                                threshold={70}
+                                fontSize={14.5}
+                                fontWeight={600}
+                                color={isDone ? '#64748B' : '#0F172A'}
+                                textDecoration={isDone ? 'line-through' : 'none'}
+                              />
                               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' }}>
                                 <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', background: '#F1F5F9', padding: '3px 8px', borderRadius: '6px' }}>
                                   {item.dueTime || 'All Day'}

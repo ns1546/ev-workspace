@@ -22,6 +22,8 @@ import { db } from '../firebase';
 import { computeRisk, formatCycleLabel, getNextCycle, toDateStr } from './engine';
 import { normalizeWorkUrl, openWorkLink } from './templates';
 import { createAddOnDeliverable, saveClientRoadmap } from './deliveryActions';
+import AutoGrowTextarea from '../components/AutoGrowTextarea';
+import MobileExpandableText from '../components/MobileExpandableText';
 
 export default function ClientRoadmapPanel({
   clients = [],
@@ -516,14 +518,14 @@ export default function ClientRoadmapPanel({
           <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Target size={15} color="#0066CC" /> Strategy, Audience &amp; Review Date
           </div>
-          <textarea
-            rows={2}
+          <AutoGrowTextarea
+            minHeight={54}
+            maxHeight={160}
             disabled={!isManager}
             placeholder="Client growth objective..."
             value={roadmap.objective || ''}
             onChange={(e) => setRoadmap((p) => ({ ...p, objective: e.target.value }))}
             onBlur={() => isManager && persist(roadmap)}
-            style={{ width: '100%', padding: '9px 12px', borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: '13px', boxSizing: 'border-box' }}
           />
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <input
@@ -857,17 +859,17 @@ export default function ClientRoadmapPanel({
                         </span>
                       </div>
 
-                      <div
-                        style={{
-                          fontSize: '14.5px',
-                          fontWeight: 700,
-                          color: st.isDone ? '#64748B' : '#0F172A',
-                          textDecoration: st.isDone ? 'line-through' : 'none',
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        {item.title}
-                      </div>
+                      <MobileExpandableText
+                        text={item.title}
+                        title={`${selectedClient?.name || 'Client'} · Step ${idx + 1}`}
+                        subtitle={item.dueDate ? `Target ${item.dueDate}` : ''}
+                        maxLines={2}
+                        threshold={75}
+                        fontSize={14.5}
+                        fontWeight={700}
+                        color={st.isDone ? '#64748B' : '#0F172A'}
+                        textDecoration={st.isDone ? 'line-through' : 'none'}
+                      />
                     </div>
 
                     {isManager && (
@@ -960,7 +962,15 @@ export default function ClientRoadmapPanel({
                               <div style={{ fontSize: '11px', fontWeight: 800, color: '#0066CC', marginBottom: '2px' }}>
                                 {c.authorName} · {new Date(c.createdAt).toLocaleDateString()}
                               </div>
-                              <div style={{ color: '#0F172A', lineHeight: 1.4, wordBreak: 'break-word' }}>{c.text}</div>
+                              <MobileExpandableText
+                                text={c.text}
+                                title={`Comment by ${c.authorName}`}
+                                subtitle={new Date(c.createdAt).toLocaleDateString()}
+                                maxLines={3}
+                                threshold={95}
+                                fontSize={12.5}
+                                color="#0F172A"
+                              />
                             </div>
                             {(isManager || c.authorUid === currentUser?.uid) && (
                               <button type="button" onClick={() => handleDeleteComment(item.id, c.id)} style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', padding: 2 }}>
@@ -970,24 +980,19 @@ export default function ClientRoadmapPanel({
                           </div>
                         ))
                       )}
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <input
-                          type="text"
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-end' }}>
+                        <AutoGrowTextarea
+                          minHeight={38}
+                          maxHeight={130}
                           placeholder="Write a comment or client update..."
                           value={commentDrafts[item.id] || ''}
                           onChange={(e) => setCommentDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddComment(item.id);
-                            }
-                          }}
-                          style={{ flex: 1, padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
+                          style={{ flex: 1, padding: '8px 10px', fontSize: '12.5px', borderRadius: '9px' }}
                         />
                         <button
                           type="button"
                           onClick={() => handleAddComment(item.id)}
-                          style={{ padding: '8px 12px', borderRadius: '9px', border: 'none', background: '#0066CC', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                          style={{ height: '38px', padding: '0 12px', borderRadius: '9px', border: 'none', background: '#0066CC', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
                           aria-label="Send comment"
                         >
                           <Send size={13} />
@@ -1022,13 +1027,13 @@ export default function ClientRoadmapPanel({
               </button>
             </div>
 
-            <input
+            <AutoGrowTextarea
               required
-              type="text"
-              placeholder="Milestone title (e.g. Launch Winter Offer Reels)"
+              minHeight={48}
+              maxHeight={150}
+              placeholder="Milestone title or detailed brief (e.g. Launch Winter Offer Reels)"
               value={milestoneModal.item.title || ''}
               onChange={(e) => setMilestoneModal((p) => ({ ...p, item: { ...p.item, title: e.target.value } }))}
-              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', boxSizing: 'border-box' }}
             />
 
             <div style={{ display: 'flex', gap: '8px' }}>

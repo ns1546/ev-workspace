@@ -38,6 +38,8 @@ import DelayReportSheet from '../delivery/DelayReportSheet';
 import TeamLoadPanel from '../delivery/TeamLoadPanel';
 import ClientRoadmapPanel from '../delivery/ClientRoadmapPanel';
 import IdeaVaultPanel from '../delivery/IdeaVaultPanel';
+import AutoGrowTextarea from './AutoGrowTextarea';
+import MobileExpandableText from './MobileExpandableText';
 import {
   DEFAULT_OFF_CONFIG,
   DEFAULT_PIPELINE_TEMPLATES,
@@ -727,20 +729,17 @@ export default function DeliveryHub() {
                       </span>
                     </div>
 
-                    <div
-                      style={{
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        color: '#0F172A',
-                        lineHeight: 1.35,
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden',
-                        marginBottom: '8px',
-                      }}
-                    >
-                      {deliverable.title}
+                    <div style={{ marginBottom: '8px' }}>
+                      <MobileExpandableText
+                        text={deliverable.title}
+                        title={deliverable.clientName}
+                        subtitle={`${stage.label} · Due ${stage.dueDate}`}
+                        maxLines={2}
+                        threshold={68}
+                        fontSize={15}
+                        fontWeight={700}
+                        color="#0F172A"
+                      />
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
@@ -1360,22 +1359,24 @@ export default function DeliveryHub() {
                       onChange={(e) => setWorkLinkInput(e.target.value)}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box' }}
                     />
-                    <input
-                      type="text"
+                    <AutoGrowTextarea
+                      minHeight={44}
+                      maxHeight={140}
                       placeholder="Notes (optional)..."
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box' }}
+                      style={{ fontSize: '13.5px' }}
                     />
 
                     {isVerifyPending && isManager ? (
                       <>
-                        <input
-                          type="text"
+                        <AutoGrowTextarea
+                          minHeight={44}
+                          maxHeight={130}
                           placeholder="Revision note (only if requesting changes)..."
                           value={feedbackInput}
                           onChange={(e) => setFeedbackInput(e.target.value)}
-                          style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #FCA5A5', fontSize: '13px', boxSizing: 'border-box' }}
+                          style={{ border: '1px solid #FCA5A5', fontSize: '13px' }}
                         />
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button

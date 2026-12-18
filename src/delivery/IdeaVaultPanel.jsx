@@ -21,6 +21,8 @@ import { db } from '../firebase';
 import { toDateStr } from './engine';
 import { normalizeWorkUrl, openWorkLink } from './templates';
 import { createAddOnDeliverable } from './deliveryActions';
+import AutoGrowTextarea from '../components/AutoGrowTextarea';
+import MobileExpandableText from '../components/MobileExpandableText';
 
 const IDEA_STATUSES = [
   { key: 'all', label: 'All' },
@@ -177,13 +179,13 @@ export default function IdeaVaultPanel({
         <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Lightbulb size={16} color="#F59E0B" /> Quick Capture Future Idea
         </div>
-        <textarea
+        <AutoGrowTextarea
           required
-          rows={2}
+          minHeight={58}
+          maxHeight={168}
           placeholder="Capture any campaign, reel, ad hook, or future client idea before it’s forgotten..."
           value={text}
           onChange={(e) => setText(e.target.value)}
-          style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '13.5px', boxSizing: 'border-box', resize: 'vertical' }}
         />
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <select
@@ -295,9 +297,16 @@ export default function IdeaVaultPanel({
                 </div>
               </div>
 
-              <div style={{ fontSize: '14px', fontWeight: 600, color: '#0F172A', lineHeight: 1.45 }}>
-                {idea.text}
-              </div>
+              <MobileExpandableText
+                text={idea.text}
+                title={idea.clientName || 'Idea Details'}
+                subtitle={idea.createdByName ? `By ${idea.createdByName}` : ''}
+                maxLines={3}
+                threshold={95}
+                fontSize={14}
+                fontWeight={600}
+                color="#0F172A"
+              />
 
               {((idea.tags || []).length > 0 || idea.revisitAt) && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>

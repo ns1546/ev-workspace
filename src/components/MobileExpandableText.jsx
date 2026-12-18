@@ -1,23 +1,27 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Copy, Check, Maximize2 } from 'lucide-react';
+import { ChevronLeft, Copy, Check, Maximize2 } from 'lucide-react';
 import Linkify from './Linkify';
 
 /**
- * MobileExpandableText — Keeps mobile feeds crisp, scannable, and compact (2-3 lines max),
- * while allowing users to read the full text comfortably either inline or in a touch bottom sheet.
+ * MobileExpandableText — Keeps cards and feeds crisp and scannable (2-3 lines max).
+ * When text is long, tapping "Read full" opens a clean, dedicated full-screen Reader Page
+ * with a native Back header, metadata subtitle, clickable links, and full scrolling.
  */
 const MobileExpandableText = ({
   text = '',
   title = 'Full Details',
+  subtitle = '',
   maxLines = 2,
   threshold = 85,
-  useSheet = false,
+  useSheet = true,
   fontSize = 13.5,
+  fontWeight = 500,
   color = '#475569',
+  textDecoration = 'none',
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [pageOpen, setPageOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const safeText = typeof text === 'string' ? text.trim() : String(text || '');
@@ -25,10 +29,10 @@ const MobileExpandableText = ({
 
   const isLong = safeText.length > threshold || safeText.includes('\n');
 
-  const handleToggle = (e) => {
+  const handleOpen = (e) => {
     e.stopPropagation();
     if (useSheet) {
-      setSheetOpen(true);
+      setPageOpen(true);
     } else {
       setExpanded((v) => !v);
     }
@@ -49,7 +53,9 @@ const MobileExpandableText = ({
             !expanded && isLong
               ? {
                   fontSize,
+                  fontWeight,
                   color,
+                  textDecoration,
                   lineHeight: 1.45,
                   display: '-webkit-box',
                   WebkitLineClamp: maxLines,
@@ -59,7 +65,9 @@ const MobileExpandableText = ({
                 }
               : {
                   fontSize,
+                  fontWeight,
                   color,
+                  textDecoration,
                   lineHeight: 1.52,
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
@@ -72,12 +80,25 @@ const MobileExpandableText = ({
           <div>
             <button
               type="button"
-              onClick={handleToggle}
+              onClick={handleOpen}
               className="evo-read-more-btn"
+              style={{
+                background: '#EFF6FF',
+                color: '#0066CC',
+                border: 'none',
+                borderRadius: '7px',
+                padding: '4px 9px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+              }}
             >
               {useSheet ? (
                 <>
-                  <Maximize2 size={11} /> Read full
+                  <Maximize2 size={11} /> Read Full Page
                 </>
               ) : expanded ? (
                 'Show less'
@@ -89,98 +110,114 @@ const MobileExpandableText = ({
         )}
       </div>
 
-      {sheetOpen &&
+      {pageOpen &&
         createPortal(
           <div
-            className="mobile-bottom-sheet-overlay"
             style={{
               position: 'fixed',
               inset: 0,
-              background: 'rgba(15, 23, 42, 0.48)',
-              backdropFilter: 'blur(6px)',
-              zIndex: 99999,
+              width: '100vw',
+              height: '100dvh',
+              background: '#F2F2F7',
+              zIndex: 10120,
               display: 'flex',
-              alignItems: 'flex-end',
+              flexDirection: 'column',
+              overflow: 'hidden',
             }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setSheetOpen(false);
-            }}
+            onClick={(e) => e.stopPropagation()}
           >
+            {/* Dedicated Full-Screen Page Top Bar */}
             <div
-              className="mobile-bottom-sheet"
               style={{
-                width: '100%',
-                maxHeight: '82dvh',
+                paddingTop: 'calc(12px + env(safe-area-inset-top))',
+                paddingBottom: '12px',
+                paddingLeft: '14px',
+                paddingRight: '14px',
+                background: '#FFFFFF',
+                borderBottom: '0.5px solid rgba(15,23,42,0.1)',
                 display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                flexShrink: 0,
               }}
-              onClick={(e) => e.stopPropagation()}
             >
-              <div className="mobile-more-sheet__handle" />
-              <div
+              <button
+                type="button"
+                onClick={() => setPageOpen(false)}
                 style={{
-                  display: 'flex',
+                  background: '#EFF6FF',
+                  color: '#0066CC',
+                  border: 'none',
+                  borderRadius: '10px',
+                  padding: '7px 11px',
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '10px 18px 12px',
-                  borderBottom: '0.5px solid rgba(15,23,42,0.08)',
+                  gap: '3px',
+                  cursor: 'pointer',
+                  flexShrink: 0,
                 }}
               >
-                <span style={{ fontSize: 16.5, fontWeight: 800, color: '#0F172A' }}>{title}</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    style={{
-                      padding: '6px 11px',
-                      minHeight: 32,
-                      borderRadius: 10,
-                      border: '1px solid rgba(0,102,204,0.18)',
-                      background: 'rgba(0,102,204,0.08)',
-                      color: '#0066CC',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {copied ? <Check size={13} /> : <Copy size={13} />}
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSheetOpen(false)}
-                    style={{
-                      width: 32,
-                      height: 32,
-                      minHeight: 32,
-                      borderRadius: '50%',
-                      border: 'none',
-                      background: '#E5E5EA',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <X size={17} color="#0F172A" />
-                  </button>
+                <ChevronLeft size={16} /> Back
+              </button>
+
+              <div style={{ flex: 1, minWidth: 0, textAlign: 'center' }}>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {title}
                 </div>
+                {subtitle && (
+                  <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {subtitle}
+                  </div>
+                )}
               </div>
+
+              <button
+                type="button"
+                onClick={handleCopy}
+                style={{
+                  padding: '7px 11px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(0,102,204,0.18)',
+                  background: '#EFF6FF',
+                  color: '#0066CC',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+
+            {/* Full Scrollable Reader Body */}
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                padding: '16px 16px calc(40px + env(safe-area-inset-bottom))',
+              }}
+            >
               <div
                 style={{
-                  padding: '16px 18px calc(24px + env(safe-area-inset-bottom))',
-                  overflowY: 'auto',
-                  fontSize: 15,
-                  lineHeight: 1.6,
+                  background: '#FFFFFF',
+                  borderRadius: '18px',
+                  padding: '18px',
+                  boxShadow: '0 2px 10px rgba(15,23,42,0.05)',
+                  fontSize: '15.5px',
+                  lineHeight: 1.65,
                   color: '#0F172A',
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
-                  background: '#FFFFFF',
                 }}
               >
                 <Linkify text={safeText} />
