@@ -8,16 +8,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Graphic & Creative Design',
     color: '#007AFF',
     bufferDays: 0,
-    services: [
-      'Graphics',
-      'Static Post',
-      'Cover Photo',
-      'Website Banner',
-      'Carousel Design',
-      'Logo Design',
-      'Poster / Flyer',
-      'Thumbnail',
-    ],
+    services: [],
     stages: [
       { key: 'brief', label: 'Creative Brief', durationDays: 1, role: 'Content', needsVerify: false, defaultOwnerId: '' },
       { key: 'design', label: 'Graphic Design', durationDays: 1, role: 'Designer', needsVerify: true, defaultOwnerId: '' },
@@ -30,14 +21,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Video & Reels Production',
     color: '#AF52DE',
     bufferDays: 0,
-    services: [
-      'Video Production',
-      'Reels / Shorts',
-      'Promo Video',
-      'Motion Graphics',
-      'Product Shoot',
-      'Video Editing',
-    ],
+    services: [],
     stages: [
       { key: 'script', label: 'Concept & Script', durationDays: 1, role: 'Content', needsVerify: false, defaultOwnerId: '' },
       { key: 'shoot', label: 'Video Shoot', durationDays: 1, role: 'Cameraman', needsVerify: false, defaultOwnerId: '' },
@@ -51,14 +35,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Content, Copy & Page Management',
     color: '#34C759',
     bufferDays: 0,
-    services: [
-      'Social Post',
-      'Post & Caption',
-      'Content Calendar',
-      'Caption & Copywriting',
-      'Page Management',
-      'Catalogue Update',
-    ],
+    services: [],
     stages: [
       { key: 'write', label: 'Write Caption', durationDays: 1, role: 'Content', needsVerify: false, defaultOwnerId: '' },
       { key: 'review', label: 'Review', durationDays: 1, role: 'Account Manager', needsVerify: true, defaultOwnerId: '' },
@@ -70,13 +47,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Ads, Boosting & Media Buying',
     color: '#FF9500',
     bufferDays: 0,
-    services: [
-      'Ads Campaign',
-      'Facebook / Meta Boost',
-      'Lead Generation Ads',
-      'Google / YouTube Ads',
-      'Catalogue Ads',
-    ],
+    services: [],
     stages: [
       { key: 'plan', label: 'Campaign Plan', durationDays: 1, role: 'Media Buyer', needsVerify: true, defaultOwnerId: '' },
       { key: 'setup', label: 'Ads Setup', durationDays: 1, role: 'Media Buyer', needsVerify: true, defaultOwnerId: '' },
@@ -89,13 +60,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Website, SEO & Tech Setup',
     color: '#0EA5E9',
     bufferDays: 0,
-    services: [
-      'Website Development',
-      'Landing Page',
-      'SEO Optimization',
-      'Pixel & Tracking Setup',
-      'Website Maintenance',
-    ],
+    services: [],
     stages: [
       { key: 'audit', label: 'Requirement & Audit', durationDays: 1, role: 'Tech Lead', needsVerify: false, defaultOwnerId: '' },
       { key: 'build', label: 'Build / Implement', durationDays: 2, role: 'Developer', needsVerify: true, defaultOwnerId: '' },
@@ -108,12 +73,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Strategy, Audit & Reporting',
     color: '#EC4899',
     bufferDays: 0,
-    services: [
-      'Monthly Report',
-      'Brand Strategy',
-      'Competitor Research',
-      'Account Audit',
-    ],
+    services: [],
     stages: [
       { key: 'research', label: 'Data & Research', durationDays: 1, role: 'Analyst', needsVerify: false, defaultOwnerId: '' },
       { key: 'prepare', label: 'Prepare Report / Deck', durationDays: 1, role: 'Strategist', needsVerify: true, defaultOwnerId: '' },
@@ -125,7 +85,7 @@ export const DEFAULT_PIPELINE_TEMPLATES = [
     name: 'Single Deliverable',
     color: '#5856D6',
     bufferDays: 0,
-    services: ['General Service', 'Consultation'],
+    services: [],
     stages: [
       { key: 'execute', label: 'Execute Work', durationDays: 1, role: 'Team', needsVerify: true, defaultOwnerId: '' },
       { key: 'deliver', label: 'Deliver / Publish', durationDays: 1, role: 'Account Manager', needsVerify: false, defaultOwnerId: '' },
@@ -251,14 +211,30 @@ export function collectAgencyServices({
     }
   };
 
-  // Prioritize real client & package services + Admin catalog first so their exact casing wins
+  // Only collect REAL services created by the agency (Admin Catalog, Client Services & Packages).
+  // Never inject phantom default placeholder services that don't exist in Packages or Client Services.
   (extraServices || []).forEach(register);
   (clientServices || []).forEach((s) => register(typeof s === 'string' ? s : s?.name));
   (packages || []).forEach((pkg) => {
     (pkg?.services || []).forEach((s) => register(typeof s === 'string' ? s : s?.name));
   });
+  const PHANTOM_DEFAULTS = new Set([
+    'general service', 'consultation', 'static post', 'cover photo', 'website banner',
+    'carousel design', 'logo design', 'poster / flyer', 'thumbnail', 'video production',
+    'reels / shorts', 'promo video', 'motion graphics', 'product shoot', 'video editing',
+    'social post', 'post & caption', 'content calendar', 'caption & copywriting',
+    'page management', 'catalogue update', 'ads campaign', 'facebook / meta boost',
+    'lead generation ads', 'google / youtube ads', 'catalogue ads', 'website development',
+    'landing page', 'seo optimization', 'pixel & tracking setup', 'website maintenance',
+    'monthly report', 'brand strategy', 'competitor research', 'account audit',
+  ]);
+  // Only include workflow-linked services if they aren't stale phantom defaults
+  // (if the agency genuinely adds one to Packages/Client Services/Catalog, it was already registered above).
   activeWorkflows.forEach((w) => {
-    (w?.services || []).forEach(register);
+    (w?.services || []).forEach((raw) => {
+      const k = normalizeServiceKey(raw);
+      if (k && !PHANTOM_DEFAULTS.has(k)) register(raw);
+    });
   });
 
   return Array.from(seen.entries())

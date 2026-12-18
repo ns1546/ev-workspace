@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { collection, onSnapshot } from 'firebase/firestore';
 import {
   ArrowDown,
@@ -12,7 +11,6 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-  X,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,6 +18,7 @@ import { isUserAdmin } from '../utils/permissions';
 import { normalizeServiceKey } from './templates';
 import { saveStageWorkflowsConfig } from './deliveryActions';
 import { useAgencyServiceWorkflows } from './useAgencyServiceWorkflows';
+import MobileBottomSheet from '../components/MobileBottomSheet';
 
 const GROUP_COLORS = ['#0066CC', '#7C3AED', '#059669', '#EA580C', '#0EA5E9', '#EC4899', '#4F46E5'];
 
@@ -55,6 +54,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
   const [modalNewService, setModalNewService] = useState('');
   const [serviceFilter, setServiceFilter] = useState('');
   const [newStepInput, setNewStepInput] = useState('');
+  const [expandedWfCards, setExpandedWfCards] = useState({});
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -112,11 +112,16 @@ export function ServiceStageManagerPanel({ compact = false }) {
     setServiceFilter('');
     setModalNewService('');
     setNewStepInput('');
+    // Only pre-select services that actually exist in the agency's real service list (strips old phantom defaults)
+    const validKeys = new Set(agencyServices.map((s) => s.key));
+    const cleanedLinked = (Array.isArray(wf.services) ? wf.services : []).filter((s) =>
+      validKeys.has(normalizeServiceKey(s))
+    );
     setEditingWf({
       id: wf.id,
       name: wf.name || '',
       color: wf.color || GROUP_COLORS[0],
-      services: Array.isArray(wf.services) ? [...wf.services] : [],
+      services: cleanedLinked,
       stages: (wf.stages || []).map((st, idx) => ({
         key: st.key || `step_${idx + 1}`,
         label: st.label || `Step ${idx + 1}`,
@@ -413,28 +418,56 @@ export function ServiceStageManagerPanel({ compact = false }) {
               )}
             </div>
 
-            {/* Services using this common stage chain */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+            {/* Services using this common stage chain (capped at 6 pills with expand toggle for 50+ services) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
               {linkedServices.length === 0 ? (
                 <span style={{ fontSize: '12px', color: '#94A3B8', fontStyle: 'italic' }}>
                   No services selected yet — tap &ldquo;Edit &amp; Pick Services&rdquo; to link services
                 </span>
               ) : (
-                linkedServices.map((svc) => (
-                  <span
-                    key={svc.key}
-                    style={{
-                      padding: '3px 9px',
-                      borderRadius: '999px',
-                      background: `${color}14`,
-                      color,
-                      fontSize: '11.5px',
-                      fontWeight: 800,
-                    }}
-                  >
-                    {svc.name}
-                  </span>
-                ))
+                <>
+                  {(expandedWfCards[wf.id] ? linkedServices : linkedServices.slice(0, 6)).map((svc) => (
+                    <span
+                      key={svc.key}
+                      style={{
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        background: `${color}14`,
+                        color,
+                        fontSize: '11.5px',
+                        fontWeight: 800,
+                        maxWidth: '100%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {svc.name}
+                    </span>
+                  ))}
+                  {linkedServices.length > 6 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedWfCards((p) => ({ ...p, [wf.id]: !p[wf.id] }))
+                      }
+                      style={{
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(15,23,42,0.1)',
+                        background: '#F8FAFC',
+                        color: '#475569',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {expandedWfCards[wf.id]
+                        ? 'Show less'
+                        : `+${linkedServices.length - 6} more`}
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
@@ -469,78 +502,37 @@ export function ServiceStageManagerPanel({ compact = false }) {
         );
       })}
 
-      {/* Create / Edit Common Stage Workflow Bottom Sheet */}
-      {editingWf &&
-        createPortal(
-          <div
-            onClick={() => !saving && setEditingWf(null)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15,23,42,0.55)',
-              backdropFilter: 'blur(4px)',
-              zIndex: 10105,
-              display: 'flex',
-              alignItems: 'flex-end',
-              justifyContent: 'center',
-            }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                width: '100%',
-                maxWidth: '540px',
-                maxHeight: '90dvh',
-                background: '#F2F2F7',
-                borderRadius: '24px 24px 0 0',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                boxShadow: '0 -12px 42px rgba(15,23,42,0.28)',
-              }}
-            >
-              <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
-                    {isNewWf ? 'Create Common Stage Flow' : 'Edit Common Stage Flow'}
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500 }}>
-                    Pick 1 or many services that follow these exact steps
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingWf(null)}
-                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
+      {/* Create / Edit Common Stage Workflow Bottom Sheet (Native Finger-Drag, No × Button) */}
+      <MobileBottomSheet
+        open={Boolean(editingWf)}
+        onClose={() => !saving && setEditingWf(null)}
+        title={isNewWf ? 'Create Common Stage Flow' : 'Edit Common Stage Flow'}
+        subtitle="Pick 1 or many real agency services that share these steps"
+        zIndex={10120}
+        maxHeight="90dvh"
+        bg="#F2F2F7"
+      >
+        {editingWf && (
               <form
                 onSubmit={handleSaveDraft}
                 style={{
-                  flex: 1,
-                  minHeight: 0,
-                  overflowY: 'auto',
-                  WebkitOverflowScrolling: 'touch',
-                  padding: '14px 16px calc(36px + env(safe-area-inset-bottom))',
+                  padding: '12px 14px calc(32px + env(safe-area-inset-bottom))',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '14px',
+                  gap: '12px',
                 }}
               >
                 {/* 1. Workflow Name & Color */}
                 <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)' }}>
-                  <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase' }}>
-                    1. Common Stage Flow Name
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase' }}>
+                    1. Stage Flow Name
                   </div>
                   <input
                     type="text"
                     value={editingWf.name}
                     onChange={(e) => setEditingWf({ ...editingWf, name: e.target.value })}
-                    placeholder="e.g. Graphic & Banner Flow, Video Shoot Flow, Web & SEO..."
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 700, boxSizing: 'border-box' }}
+                    placeholder="e.g. Graphic Flow, Video Shoot Flow..."
+                    style={{ width: '100%', padding: '9px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '14px', fontWeight: 700, boxSizing: 'border-box' }}
                   />
                   <div style={{ display: 'flex', gap: '7px', marginTop: '9px', alignItems: 'center' }}>
                     <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B' }}>Color:</span>
@@ -563,28 +555,85 @@ export function ServiceStageManagerPanel({ compact = false }) {
                   </div>
                 </div>
 
-                {/* 2. Multi-Select Many Services for Common Stages */}
-                <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                {/* 2. Compact Scalable Multi-Select for Real Agency Services */}
+                <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
-                      2. Select Services Using These Common Stages ({editingWf.services?.length || 0} selected)
+                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
+                      2. Agency Services ({editingWf.services?.length || 0} selected)
                     </span>
+                    {(editingWf.services?.length || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingWf({ ...editingWf, services: [] })}
+                        style={{ background: 'none', border: 'none', color: '#DC2626', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        Clear all
+                      </button>
+                    )}
                   </div>
 
-                  {/* Search + Add New Service Inline */}
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 10px', borderRadius: '9px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-                      <Search size={13} color="#94A3B8" />
-                      <input
-                        type="text"
-                        value={serviceFilter}
-                        onChange={(e) => setServiceFilter(e.target.value)}
-                        placeholder="Filter services..."
-                        style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', width: '100%' }}
-                      />
+                  {/* Compact 36px Search Filter */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '7px', padding: '0 10px', height: 36, borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                    <Search size={14} color="#94A3B8" style={{ flexShrink: 0 }} />
+                    <input
+                      type="text"
+                      className="evo-chat-input"
+                      value={serviceFilter}
+                      onChange={(e) => setServiceFilter(e.target.value)}
+                      placeholder={`Search ${agencyServices.length} agency services...`}
+                      style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '13px', width: '100%', padding: 0, color: '#0F172A' }}
+                    />
+                  </div>
+
+                  {/* Compact Scrollable Service Picker (stays tidy even with 100+ services) */}
+                  {modalServiceOptions.length === 0 ? (
+                    <div style={{ padding: '12px', borderRadius: '10px', background: '#F8FAFC', textAlign: 'center', fontSize: '12px', color: '#64748B' }}>
+                      No matching services in Client Packages / Services yet. Add one below.
                     </div>
-                  </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '132px', overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '4px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid rgba(15,23,42,0.05)' }}>
+                      {modalServiceOptions.map((svc) => {
+                        const selected = (editingWf.services || []).some(
+                          (s) => normalizeServiceKey(s) === svc.key
+                        );
+                        const inOtherGroup =
+                          !selected && svc.explicitlyMapped && svc.ownerWfId && svc.ownerWfId !== editingWf.id;
+                        return (
+                          <button
+                            key={svc.key}
+                            type="button"
+                            onClick={() => toggleServiceInDraft(svc.name)}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: '999px',
+                              border: selected
+                                ? `1.5px solid ${editingWf.color || '#0066CC'}`
+                                : '1px solid #CBD5E1',
+                              background: selected ? editingWf.color || '#0066CC' : '#FFFFFF',
+                              color: selected ? '#FFFFFF' : '#1E293B',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              cursor: 'pointer',
+                              maxWidth: '100%',
+                            }}
+                          >
+                            {selected && <Check size={12} style={{ flexShrink: 0 }} />}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{svc.name}</span>
+                            {inOtherGroup && (
+                              <span style={{ fontSize: '10px', opacity: 0.65, fontWeight: 600, flexShrink: 0 }}>
+                                ({svc.ownerWfName.split(' ')[0]})
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
+                  {/* Inline Create Custom Service */}
                   <div style={{ display: 'flex', gap: '6px' }}>
                     <input
                       type="text"
@@ -596,63 +645,22 @@ export function ServiceStageManagerPanel({ compact = false }) {
                           handleAddInlineServiceToDraft();
                         }
                       }}
-                      placeholder="+ Create & select new service (e.g. Menu Design)"
-                      style={{ flex: 1, padding: '7px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', outline: 'none' }}
+                      placeholder="+ Create custom service..."
+                      style={{ flex: 1, minWidth: 0, padding: '7px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', outline: 'none' }}
                     />
                     <button
                       type="button"
                       onClick={handleAddInlineServiceToDraft}
-                      style={{ padding: '7px 11px', borderRadius: '9px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                      style={{ padding: '7px 12px', borderRadius: '9px', border: 'none', background: '#EFF6FF', color: '#0066CC', fontSize: '12px', fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}
                     >
                       + Add
                     </button>
                   </div>
-
-                  {/* Multi-select service chips */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '190px', overflowY: 'auto', padding: '2px 0' }}>
-                    {modalServiceOptions.map((svc) => {
-                      const selected = (editingWf.services || []).some(
-                        (s) => normalizeServiceKey(s) === svc.key
-                      );
-                      const inOtherGroup =
-                        !selected && svc.explicitlyMapped && svc.ownerWfId && svc.ownerWfId !== editingWf.id;
-                      return (
-                        <button
-                          key={svc.key}
-                          type="button"
-                          onClick={() => toggleServiceInDraft(svc.name)}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: '999px',
-                            border: selected
-                              ? `1.5px solid ${editingWf.color || '#0066CC'}`
-                              : '1px solid #CBD5E1',
-                            background: selected ? editingWf.color || '#0066CC' : '#F8FAFC',
-                            color: selected ? '#FFFFFF' : '#1E293B',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {selected && <Check size={12} />}
-                          <span>{svc.name}</span>
-                          {inOtherGroup && (
-                            <span style={{ fontSize: '10px', opacity: 0.65, fontWeight: 600 }}>
-                              ({svc.ownerWfName.split(' ')[0]})
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
-                {/* 3. Ordered Common Stages + Default Teammate */}
+                {/* 3. Ordered Common Stages + Default Teammate (Responsive Grid — Zero Right-Edge Clipping!) */}
                 <div style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
                     3. Common Steps (In Order) &amp; Default Owner
                   </div>
 
@@ -660,13 +668,13 @@ export function ServiceStageManagerPanel({ compact = false }) {
                     <div
                       key={st.key || idx}
                       style={{
-                        padding: '8px 9px',
+                        padding: '9px',
                         borderRadius: '11px',
                         background: '#F8FAFC',
                         border: '1px solid #E2E8F0',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '6px',
+                        gap: '7px',
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -690,7 +698,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMoveStage(idx, -1)}
-                          style={{ border: 'none', background: '#FFFFFF', color: idx === 0 ? '#CBD5E1' : '#475569', borderRadius: '6px', padding: '4px', cursor: idx === 0 ? 'default' : 'pointer' }}
+                          style={{ border: 'none', background: '#FFFFFF', color: idx === 0 ? '#CBD5E1' : '#475569', borderRadius: '6px', padding: '5px', cursor: idx === 0 ? 'default' : 'pointer', flexShrink: 0 }}
                         >
                           <ArrowUp size={13} />
                         </button>
@@ -698,7 +706,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
                           type="button"
                           disabled={idx === editingWf.stages.length - 1}
                           onClick={() => handleMoveStage(idx, 1)}
-                          style={{ border: 'none', background: '#FFFFFF', color: idx === editingWf.stages.length - 1 ? '#CBD5E1' : '#475569', borderRadius: '6px', padding: '4px', cursor: idx === editingWf.stages.length - 1 ? 'default' : 'pointer' }}
+                          style={{ border: 'none', background: '#FFFFFF', color: idx === editingWf.stages.length - 1 ? '#CBD5E1' : '#475569', borderRadius: '6px', padding: '5px', cursor: idx === editingWf.stages.length - 1 ? 'default' : 'pointer', flexShrink: 0 }}
                         >
                           <ArrowDown size={13} />
                         </button>
@@ -711,14 +719,14 @@ export function ServiceStageManagerPanel({ compact = false }) {
                                 stages: editingWf.stages.filter((_, i) => i !== idx),
                               })
                             }
-                            style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '6px', padding: '4px', cursor: 'pointer' }}
+                            style={{ border: 'none', background: '#FEF2F2', color: '#DC2626', borderRadius: '6px', padding: '5px', cursor: 'pointer', flexShrink: 0 }}
                           >
                             <Trash2 size={13} />
                           </button>
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '27px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 56px auto', alignItems: 'center', gap: '6px' }}>
                         <select
                           value={st.defaultOwnerId || ''}
                           onChange={(e) => {
@@ -728,9 +736,9 @@ export function ServiceStageManagerPanel({ compact = false }) {
                               stages: editingWf.stages.map((x, i) => (i === idx ? { ...x, defaultOwnerId: val } : x)),
                             });
                           }}
-                          style={{ flex: 1, padding: '5px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.defaultOwnerId ? '#0066CC' : '#64748B' }}
+                          style={{ width: '100%', minWidth: 0, padding: '6px 7px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.defaultOwnerId ? '#0066CC' : '#64748B' }}
                         >
-                          <option value="">Default Owner: Anyone</option>
+                          <option value="">Owner: Anyone</option>
                           {users.map((u) => (
                             <option key={u.id} value={u.id}>
                               {u.name || u.email}
@@ -747,7 +755,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
                               stages: editingWf.stages.map((x, i) => (i === idx ? { ...x, durationDays: val } : x)),
                             });
                           }}
-                          style={{ width: '64px', padding: '5px 6px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700 }}
+                          style={{ width: '100%', padding: '6px 4px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700 }}
                         >
                           {[1, 2, 3, 4, 5, 7].map((d) => (
                             <option key={d} value={d}>
@@ -767,7 +775,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
                             })
                           }
                           style={{
-                            padding: '5px 8px',
+                            padding: '6px 8px',
                             borderRadius: '8px',
                             border: st.needsVerify ? '1px solid #7C3AED' : '1px solid #E2E8F0',
                             background: st.needsVerify ? '#F5F3FF' : '#FFFFFF',
@@ -778,6 +786,7 @@ export function ServiceStageManagerPanel({ compact = false }) {
                             alignItems: 'center',
                             gap: '3px',
                             cursor: 'pointer',
+                            whiteSpace: 'nowrap',
                           }}
                         >
                           <ShieldCheck size={12} /> Verify
@@ -797,13 +806,13 @@ export function ServiceStageManagerPanel({ compact = false }) {
                           handleAddStageToDraft();
                         }
                       }}
-                      placeholder="+ Type new step name (e.g. Voiceover, Client Approval)..."
-                      style={{ flex: 1, padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', outline: 'none' }}
+                      placeholder="+ New step (e.g. Client Approval)..."
+                      style={{ flex: 1, minWidth: 0, padding: '8px 10px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', outline: 'none' }}
                     />
                     <button
                       type="button"
                       onClick={handleAddStageToDraft}
-                      style={{ padding: '8px 12px', borderRadius: '9px', border: 'none', background: '#EDE9FE', color: '#6D28D9', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                      style={{ padding: '8px 12px', borderRadius: '9px', border: 'none', background: '#EDE9FE', color: '#6D28D9', fontSize: '12px', fontWeight: 800, cursor: 'pointer', flexShrink: 0 }}
                     >
                       + Add Step
                     </button>
@@ -815,8 +824,8 @@ export function ServiceStageManagerPanel({ compact = false }) {
                   disabled={saving || editingWf.stages.length === 0}
                   style={{
                     width: '100%',
-                    padding: '14px',
-                    borderRadius: '14px',
+                    padding: '13px',
+                    borderRadius: '13px',
                     border: 'none',
                     background: 'linear-gradient(135deg, #0066CC, #0052A3)',
                     color: '#FFFFFF',
@@ -831,10 +840,8 @@ export function ServiceStageManagerPanel({ compact = false }) {
                     : `Save Common Stages (${editingWf.services?.length || 0} Services Linked)`}
                 </button>
               </form>
-            </div>
-          </div>,
-          document.body
         )}
+      </MobileBottomSheet>
     </div>
   );
 }
@@ -852,58 +859,19 @@ export default function ServiceStageManagerModal() {
     return () => window.removeEventListener('open-service-stage-manager', onOpen);
   }, []);
 
-  if (!open) return null;
-
-  return createPortal(
-    <div
-      onClick={() => setOpen(false)}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(15,23,42,0.54)',
-        backdropFilter: 'blur(4px)',
-        zIndex: 10100,
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-      }}
+  return (
+    <MobileBottomSheet
+      open={open}
+      onClose={() => setOpen(false)}
+      title="Agency Services & Common Stages"
+      subtitle="Link your real package & client services to common steps"
+      zIndex={10105}
+      maxHeight="90dvh"
+      bg="#F2F2F7"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '540px',
-          maxHeight: '90dvh',
-          background: '#F2F2F7',
-          borderRadius: '24px 24px 0 0',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          boxShadow: '0 -12px 42px rgba(15,23,42,0.26)',
-        }}
-      >
-        <div style={{ background: '#FFFFFF', padding: '12px 16px', borderBottom: '0.5px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
-              Agency Services &amp; Common Stages
-            </div>
-            <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500 }}>
-              Create services &amp; link multiple services to common steps
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 14px calc(32px + env(safe-area-inset-bottom))' }}>
-          <ServiceStageManagerPanel compact />
-        </div>
+      <div style={{ padding: '12px 14px calc(32px + env(safe-area-inset-bottom))' }}>
+        <ServiceStageManagerPanel compact />
       </div>
-    </div>,
-    document.body
+    </MobileBottomSheet>
   );
 }
