@@ -29,54 +29,60 @@ const EvoBoard = () => {
   const [users, setUsers] = useState([]);
   const [clients, setClients] = useState([]);
   
-  const [activeEngineTab, setActiveEngineTab] = useState('Tasks'); // Tasks, Monthly Delivery, Roadmaps, Idea Vault, Team Status, Client Services
+  const [activeEngineTab, setActiveEngineTab] = useState('Tasks'); // Tasks, Clients Pace, Pipeline, Roadmaps, Idea Vault, Team Status, Client Services
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
-  const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Done, Missed
+  const [showBoardHealth, setShowBoardHealth] = useState(false);
+  const [showMobileSearch, setShowMobileSearch] = useState(false);
+  const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
 
   const EVO_SECTIONS = useMemo(() => [
-    { key: 'Tasks', label: 'Tasks', desc: 'Daily active, unassigned, done & missed tasks', icon: ListTodo, color: '#0066CC', bg: 'rgba(0,102,204,0.12)' },
-    { key: 'Monthly Delivery', label: 'Monthly Delivery', desc: 'Client monthly promises, stages, delays & gap report', icon: Layers, color: '#AF52DE', bg: 'rgba(175,82,222,0.14)' },
+    { key: 'Tasks', label: 'All Work', desc: 'Individual tasks + Monthly stages fused together', icon: ListTodo, color: '#0066CC', bg: 'rgba(0,102,204,0.12)' },
+    { key: 'Clients Pace', label: 'Clients Pace & Gap', desc: 'Monthly delivered vs owed per client & delay report', icon: Layers, color: '#AF52DE', bg: 'rgba(175,82,222,0.14)' },
+    { key: 'Pipeline', label: 'Stage Pipeline', desc: 'Visual stage bottlenecks (Brief → Shoot → Edit → Publish)', icon: LayoutGrid, color: '#6366F1', bg: 'rgba(99,102,241,0.14)' },
     { key: 'Roadmaps', label: 'Client Roadmaps', desc: 'Visual strategy, milestones, Done/Not Done & comments', icon: Flag, color: '#0EA5E9', bg: 'rgba(14,165,233,0.14)' },
     { key: 'Idea Vault', label: 'Idea Vault', desc: 'Capture future reel/campaign ideas & revisit alerts', icon: Lightbulb, color: '#F59E0B', bg: 'rgba(245,158,11,0.14)' },
-    { key: 'Team Status', label: 'Team & Workload', desc: 'Live team status, active load & assignments', icon: UsersIcon, color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
+    { key: 'Team Status', label: 'Team & Workload', desc: 'Team workload, busy blocks & live status', icon: UsersIcon, color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
     { key: 'Client Services', label: 'Client Services', desc: 'Packages & assigned services per client', icon: Briefcase, color: '#FF6820', bg: 'rgba(255,104,32,0.14)' },
   ], []);
 
   const currentSection = EVO_SECTIONS.find((s) => s.key === activeEngineTab) || EVO_SECTIONS[0];
 
-  const renderSectionSwitcher = () => {
+  const renderSectionSwitcher = (rightControls = null) => {
     const ActiveIcon = currentSection.icon;
     return (
       <>
-        <div style={{ padding: isMobile ? '6px 14px 8px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+        <div style={{ padding: isMobile ? '6px 12px 6px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => setSectionMenuOpen(true)}
             style={{
-              flex: isMobile ? 1 : 'none',
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              padding: '10px 14px',
-              borderRadius: '14px',
+              gap: '7px',
+              height: '36px',
+              padding: '0 10px 0 6px',
+              borderRadius: '11px',
               border: '1px solid rgba(15,23,42,0.08)',
               background: '#FFFFFF',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
+              boxShadow: '0 1px 4px rgba(15,23,42,0.05)',
               cursor: 'pointer',
+              maxWidth: rightControls ? '58%' : '100%',
             }}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <span style={{ width: '32px', height: '32px', borderRadius: '10px', background: currentSection.bg, color: currentSection.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <ActiveIcon size={17} />
-              </span>
-              <span style={{ textAlign: 'left', minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.15 }}>{currentSection.label}</span>
-                <span style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '210px' }}>{currentSection.desc}</span>
-              </span>
+            <span style={{ width: '26px', height: '26px', borderRadius: '8px', background: currentSection.bg, color: currentSection.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <ActiveIcon size={14} />
             </span>
-            <ChevronDown size={18} color="#64748B" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {currentSection.label}
+            </span>
+            <ChevronDown size={15} color="#64748B" style={{ flexShrink: 0 }} />
           </button>
+
+          {rightControls && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+              {rightControls}
+            </div>
+          )}
         </div>
 
         {sectionMenuOpen && createPortal(
@@ -112,7 +118,7 @@ const EvoBoard = () => {
               <div style={{ padding: '10px 18px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Workspace</div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Select a section to open</div>
+                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Jump to any workspace view</div>
                 </div>
                 <button
                   type="button"
@@ -123,7 +129,7 @@ const EvoBoard = () => {
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(36px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 14px calc(36px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {EVO_SECTIONS.map((sec) => {
                   const Icon = sec.icon;
                   const active = activeEngineTab === sec.key;
@@ -138,11 +144,11 @@ const EvoBoard = () => {
                       }}
                       style={{
                         width: '100%',
-                        padding: '13px 14px',
-                        borderRadius: '16px',
+                        padding: '12px 13px',
+                        borderRadius: '15px',
                         border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
-                        background: active ? '#FFFFFF' : '#FFFFFF',
-                        boxShadow: active ? `0 4px 16px ${sec.bg}` : '0 1px 4px rgba(15,23,42,0.04)',
+                        background: '#FFFFFF',
+                        boxShadow: active ? `0 4px 14px ${sec.bg}` : '0 1px 3px rgba(15,23,42,0.04)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '12px',
@@ -150,14 +156,14 @@ const EvoBoard = () => {
                         cursor: 'pointer',
                       }}
                     >
-                      <div style={{ width: '42px', height: '42px', borderRadius: '13px', background: sec.bg, color: sec.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Icon size={20} />
+                      <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: sec.bg, color: sec.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Icon size={19} />
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '15px', fontWeight: 800, color: active ? sec.color : '#0F172A' }}>{sec.label}</div>
-                        <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B', marginTop: '2px' }}>{sec.desc}</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 800, color: active ? sec.color : '#0F172A' }}>{sec.label}</div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748B', marginTop: '1px' }}>{sec.desc}</div>
                       </div>
-                      <ChevronRight size={18} color={active ? sec.color : '#CBD5E1'} style={{ flexShrink: 0 }} />
+                      <ChevronRight size={17} color={active ? sec.color : '#CBD5E1'} style={{ flexShrink: 0 }} />
                     </button>
                   );
                 })}
@@ -859,13 +865,17 @@ const EvoBoard = () => {
   };
 
   // ── MOBILE RENDER (Tasks Only) ──────────────────────────────
-  if (activeEngineTab === 'Monthly Delivery' || activeEngineTab === 'Roadmaps' || activeEngineTab === 'Idea Vault') {
-    const mappedTab =
-      activeEngineTab === 'Roadmaps' ? 'roadmaps' : activeEngineTab === 'Idea Vault' ? 'ideas' : 'today';
+  if (['Clients Pace', 'Pipeline', 'Roadmaps', 'Idea Vault'].includes(activeEngineTab)) {
+    const tabMap = {
+      'Clients Pace': 'clients',
+      Pipeline: 'pipeline',
+      Roadmaps: 'roadmaps',
+      'Idea Vault': 'ideas',
+    };
     return (
-      <div className={isMobile ? 'mob-page' : ''} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: isMobile ? '#F2F2F7' : 'transparent', paddingBottom: isMobile ? '104px' : '24px' }}>
+      <div className={isMobile ? 'mob-page' : ''} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', background: isMobile ? '#F2F2F7' : 'transparent', paddingBottom: isMobile ? '84px' : '20px' }}>
         {renderSectionSwitcher()}
-        <DeliveryHub embedded initialTab={mappedTab} />
+        <DeliveryHub embedded initialTab={tabMap[activeEngineTab]} />
       </div>
     );
   }
@@ -902,11 +912,12 @@ const EvoBoard = () => {
     };
 
     const tabs = [
-      { key:'Unassigned', label:'Unassigned', count: tabCounts.Unassigned },
       { key:'Assigned',   label:'Active',     count: tabCounts.Assigned },
-      { key:'Done',       label:'Done',        count: tabCounts.Done },
-      { key:'Missed',     label:'Missed',      count: tabCounts.Missed },
-      { key:'Total',      label:'All',         count: tabCounts.Total },
+      { key:'Monthly',    label:'Monthly',    count: 0 },
+      { key:'Unassigned', label:'Unassigned', count: tabCounts.Unassigned },
+      { key:'Done',       label:'Done',       count: tabCounts.Done },
+      { key:'Missed',     label:'Missed',     count: tabCounts.Missed },
+      { key:'Total',      label:'All',        count: tabCounts.Total },
     ];
 
     const pillClass = (s) => s==='Done'?'mob-pill--green':s==='Missed'||s==='Late Submit'?'mob-pill--red':s==='In Progress'?'mob-pill--blue':'mob-pill--orange';
@@ -924,72 +935,170 @@ const EvoBoard = () => {
       showMobileToast(nextStatus === 'Done' ? 'Task marked Done' : 'Task reopened');
     };
 
+    const totalTracked = tabCounts.Assigned + tabCounts.Done + tabCounts.Missed;
+    const doneRatio = totalTracked > 0 ? Math.round((tabCounts.Done / totalTracked) * 100) : 0;
+    const doneW = totalTracked > 0 ? (tabCounts.Done / totalTracked) * 100 : 0;
+    const activeW = totalTracked > 0 ? (tabCounts.Assigned / totalTracked) * 100 : 0;
+    const missedW = totalTracked > 0 ? (tabCounts.Missed / totalTracked) * 100 : 0;
+
     return (
       <div className="mob-page" style={{ paddingBottom: 0, display:'flex', flexDirection:'column', flex: 1, minHeight: 0 }}>
 
-        {/* ── Single Clean Animated Section Switcher Button ── */}
-        {renderSectionSwitcher()}
+        {/* ── Single Compact 42px Toolbar (Tasks start immediately!) ── */}
+        {renderSectionSwitcher(
+          <>
+            <button
+              type="button"
+              onClick={() => setShowBoardHealth((v) => !v)}
+              title="Board Health & Nova Triage"
+              style={{
+                height: 36,
+                padding: '0 9px',
+                borderRadius: 11,
+                border: showBoardHealth ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                background: showBoardHealth ? '#EFF6FF' : '#FFFFFF',
+                color: tabCounts.Missed > 0 ? '#DC2626' : '#059669',
+                fontSize: 12,
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                cursor: 'pointer',
+              }}
+            >
+              <Sparkles size={12} color="#7C3AED" />
+              {doneRatio}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMobileSearch((v) => !v)}
+              aria-label="Toggle search"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                border: showMobileSearch || searchQuery ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                background: showMobileSearch || searchQuery ? '#EFF6FF' : '#FFFFFF',
+                color: showMobileSearch || searchQuery ? '#0066CC' : '#334155',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Search size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMobileFilterOpen(true)}
+              aria-label="Filter tasks"
+              style={{
+                position: 'relative',
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                background: activeFilterCount > 0 ? '#0066CC' : '#FFFFFF',
+                color: activeFilterCount > 0 ? '#FFFFFF' : '#334155',
+                border: '1px solid rgba(15,23,42,0.08)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Filter size={15} />
+              {activeFilterCount > 0 && (
+                <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 15, height: 15, borderRadius: 8, background: '#FF6820', color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </>
+        )}
 
-        {/* ── Executive Workspace Telemetry Card ───────────────── */}
-        {(() => {
-          const totalTracked = tabCounts.Assigned + tabCounts.Done + tabCounts.Missed;
-          const doneRatio = totalTracked > 0 ? Math.round((tabCounts.Done / totalTracked) * 100) : 0;
-          const doneW = totalTracked > 0 ? (tabCounts.Done / totalTracked) * 100 : 0;
-          const activeW = totalTracked > 0 ? (tabCounts.Assigned / totalTracked) * 100 : 0;
-          const missedW = totalTracked > 0 ? (tabCounts.Missed / totalTracked) * 100 : 0;
-          return (
-            <div className="eb-telemetry">
-              <div className="eb-telemetry__top">
-                <div>
-                  <span className="eb-telemetry__title">Board Health</span>
-                  <span className="eb-telemetry__pct">{doneRatio}% Clear</span>
-                </div>
-                <button
-                  type="button"
-                  className="eb-nova-triage-btn"
-                  onClick={() => window.dispatchEvent(new CustomEvent('open-nova', {
-                    detail: { prompt: `Review my ${tabCounts.Assigned} active and ${tabCounts.Missed} missed EvoBoard tasks and prioritize what I should tackle first today.` }
-                  }))}
-                >
-                  <Sparkles size={12} />
-                  <span>Nova Triage</span>
-                </button>
+        {/* ── Collapsible Board Health + Nova Triage (Zero wasted space by default!) ── */}
+        {showBoardHealth && (
+          <div className="eb-telemetry" style={{ marginTop: 2, marginBottom: 6 }}>
+            <div className="eb-telemetry__top">
+              <div>
+                <span className="eb-telemetry__title">Board Health</span>
+                <span className="eb-telemetry__pct">{doneRatio}% Clear</span>
               </div>
-              <div className="eb-telemetry__bar">
-                <div style={{ width: `${doneW}%`, background: '#10B981' }} />
-                <div style={{ width: `${activeW}%`, background: '#0066CC' }} />
-                <div style={{ width: `${missedW}%`, background: '#EF4444' }} />
-              </div>
-              <div className="eb-telemetry__grid">
-                <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Assigned'); setCurrentPage(1); }}>
-                  <span className="eb-telemetry__val" style={{ color: '#0066CC' }}>{tabCounts.Assigned}</span>
-                  <span className="eb-telemetry__lbl">Active</span>
-                </button>
-                <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Missed'); setCurrentPage(1); }}>
-                  <span className="eb-telemetry__val" style={{ color: tabCounts.Missed > 0 ? '#DC2626' : '#64748B' }}>{tabCounts.Missed}</span>
-                  <span className="eb-telemetry__lbl">Missed</span>
-                </button>
-                <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Done'); setCurrentPage(1); }}>
-                  <span className="eb-telemetry__val" style={{ color: '#059669' }}>{tabCounts.Done}</span>
-                  <span className="eb-telemetry__lbl">Done</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                className="eb-nova-triage-btn"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-nova', {
+                  detail: { prompt: `Review my ${tabCounts.Assigned} active and ${tabCounts.Missed} missed EvoBoard tasks and prioritize what I should tackle first today.` }
+                }))}
+              >
+                <Sparkles size={12} />
+                <span>Nova Triage</span>
+              </button>
             </div>
-          );
-        })()}
+            <div className="eb-telemetry__bar">
+              <div style={{ width: `${doneW}%`, background: '#10B981' }} />
+              <div style={{ width: `${activeW}%`, background: '#0066CC' }} />
+              <div style={{ width: `${missedW}%`, background: '#EF4444' }} />
+            </div>
+            <div className="eb-telemetry__grid">
+              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Assigned'); setCurrentPage(1); }}>
+                <span className="eb-telemetry__val" style={{ color: '#0066CC' }}>{tabCounts.Assigned}</span>
+                <span className="eb-telemetry__lbl">Active</span>
+              </button>
+              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Missed'); setCurrentPage(1); }}>
+                <span className="eb-telemetry__val" style={{ color: tabCounts.Missed > 0 ? '#DC2626' : '#64748B' }}>{tabCounts.Missed}</span>
+                <span className="eb-telemetry__lbl">Missed</span>
+              </button>
+              <button type="button" className="eb-telemetry__kpi" onClick={() => { setActiveStatusTab('Done'); setCurrentPage(1); }}>
+                <span className="eb-telemetry__val" style={{ color: '#059669' }}>{tabCounts.Done}</span>
+                <span className="eb-telemetry__lbl">Done</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Collapsible Search & Select Row (Only visible when searching) ── */}
+        {(showMobileSearch || searchQuery || selectedTaskIds.length > 0) && (
+          <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 6 }}>
+            <div className="evo-mob-search-box">
+              <Search size={15} color="#94A3B8" />
+              <input type="text" placeholder="Search tasks, clients…"
+                value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+              {searchQuery && (
+                <button type="button" onClick={() => setSearchQuery('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer', flexShrink: 0 }}>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedTaskIds.length > 0) setSelectedTaskIds([]);
+                  else if (paginatedTasks.length > 0) setSelectedTaskIds([paginatedTasks[0].id]);
+                }}
+                style={{
+                  padding: '0 10px', minHeight: 38, borderRadius: 11, border: '1px solid rgba(15,23,42,0.07)',
+                  background: selectedTaskIds.length > 0 ? '#0066CC' : '#FFFFFF',
+                  color: selectedTaskIds.length > 0 ? '#FFFFFF' : '#0F172A',
+                  fontSize: 12, fontWeight: 700, cursor: 'pointer', flexShrink: 0
+                }}
+              >
+                {selectedTaskIds.length > 0 ? `Done (${selectedTaskIds.length})` : 'Select'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* ── EvoBoard Unread Notifications Strip ──────────────── */}
         {evoUnreadAlerts.length > 0 && (
-          <div style={{ margin: '0 16px 10px', padding: '10px 12px', borderRadius: 14, background: '#FFF7ED', border: '1px solid rgba(255,104,32,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ margin: '0 12px 6px', padding: '8px 11px', borderRadius: 12, background: '#FFF7ED', border: '1px solid rgba(255,104,32,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#C2410C', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                🔔 {evoUnreadAlerts.length} EvoBoard Update{evoUnreadAlerts.length > 1 ? 's' : ''}
-              </div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
-                {evoUnreadAlerts[0].title}: {evoUnreadAlerts[0].body}
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                🔔 {evoUnreadAlerts[0].title}: {evoUnreadAlerts[0].body}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               {(evoUnreadAlerts[0].actionUrl || evoUnreadAlerts[0].reminderFor) && (
                 <button
                   type="button"
@@ -998,7 +1107,7 @@ const EvoBoard = () => {
                     if (markAsRead) markAsRead(al.id);
                     openTaskById(al.actionUrl || al.reminderFor, tasks);
                   }}
-                  style={{ border: 'none', borderRadius: 9, padding: '6px 10px', background: '#0066CC', color: '#FFFFFF', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                  style={{ border: 'none', borderRadius: 8, padding: '5px 8px', background: '#0066CC', color: '#FFFFFF', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                 >
                   View
                 </button>
@@ -1007,7 +1116,7 @@ const EvoBoard = () => {
                 <button
                   type="button"
                   onClick={() => markModuleAsRead('evoboard')}
-                  style={{ border: 'none', borderRadius: 9, padding: '6px 9px', background: 'rgba(15,23,42,0.08)', color: '#334155', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                  style={{ border: 'none', borderRadius: 8, padding: '5px 8px', background: 'rgba(15,23,42,0.08)', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
                 >
                   Clear
                 </button>
@@ -1016,51 +1125,8 @@ const EvoBoard = () => {
           </div>
         )}
 
-        {/* ── Search Bar, Select Mode & Filter Button ──────────────── */}
-        <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 6 }}>
-          <div className="evo-mob-search-box">
-            <Search size={16} color="#94A3B8" />
-            <input type="text" placeholder="Search tasks, clients…"
-              value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
-            {searchQuery && (
-              <button type="button" onClick={() => setSearchQuery('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer', flexShrink: 0 }}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedTaskIds.length > 0) setSelectedTaskIds([]);
-                else if (paginatedTasks.length > 0) setSelectedTaskIds([paginatedTasks[0].id]);
-              }}
-              style={{
-                padding: '0 11px', minHeight: 42, borderRadius: 13, border: '1px solid rgba(15,23,42,0.07)',
-                background: selectedTaskIds.length > 0 ? '#0066CC' : '#FFFFFF',
-                color: selectedTaskIds.length > 0 ? '#FFFFFF' : '#0F172A',
-                fontSize: 12.5, fontWeight: 700, boxShadow: '0 1px 3px rgba(15,23,42,0.04)',
-                cursor: 'pointer', flexShrink: 0
-              }}
-            >
-              {selectedTaskIds.length > 0 ? `Done (${selectedTaskIds.length})` : 'Select'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setIsMobileFilterOpen(true)}
-            style={{ position: 'relative', width: 42, height: 42, borderRadius: 13, background: activeFilterCount > 0 ? '#0066CC' : '#FFFFFF', color: activeFilterCount > 0 ? 'white' : '#0F172A', border: '1px solid rgba(15,23,42,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer', boxShadow: '0 1px 3px rgba(15,23,42,0.04)' }}>
-            <Filter size={17} />
-            {activeFilterCount > 0 && (
-              <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, background: '#FF6820', color: '#fff', fontSize: 10, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px', border: '1.5px solid #F2F2F7' }}>
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* ── Horizontal Scrollable Status Rail ──────────────── */}
-        <div className="evo-filter-rail">
+        {/* ── Horizontal Scrollable Status Rail (Fused Monthly + Individual Tasks!) ── */}
+        <div className="evo-filter-rail" style={{ paddingTop: 2, paddingBottom: 6 }}>
           {tabs.map(t => (
             <button key={t.key}
               type="button"
@@ -1072,6 +1138,13 @@ const EvoBoard = () => {
           ))}
         </div>
 
+        {/* Fused Monthly Stage Deliverables vs Regular Task List */}
+        {activeStatusTab === 'Monthly' ? (
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 88 }}>
+            <DeliveryHub embedded initialTab="today" />
+          </div>
+        ) : (
+        <>
         {activeFilterCount > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 6px', fontSize: 12, color: '#475569' }}>
             <span style={{ fontWeight: 600 }}>{activeFilterCount} active filter{activeFilterCount > 1 ? 's' : ''}</span>
@@ -1218,15 +1291,17 @@ const EvoBoard = () => {
                 })}
               </div>
 
-              {/* Mobile Pagination */}
-              {filteredAndSortedTasks.length > 0 && (
-                <div style={{ padding: '0 16px 16px' }}>
+              {/* Mobile Pagination — only show when more than 1 page (no empty footer card!) */}
+              {filteredAndSortedTasks.length > itemsPerPage && (
+                <div style={{ padding: '0 14px 16px' }}>
                   <Pagination currentPage={currentPage} totalItems={filteredAndSortedTasks.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
                 </div>
               )}
             </>
           )}
         </div>
+        </>
+        )}
 
         {/* ── Assignment & Audit Info Bottom Sheet ───────────── */}
         {auditTask && createPortal(

@@ -504,188 +504,195 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
 
   const paceBadge = getPaceBadge(overallPace.status);
 
+  const showCycleBar = !embedded || ['today', 'clients', 'pipeline', 'gap'].includes(activeTab);
+  const showPulseStrip = !embedded || ['today', 'clients', 'gap'].includes(activeTab);
+
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
         height: embedded ? 'auto' : '100%',
-        minHeight: embedded ? '60vh' : 0,
+        minHeight: 0,
         overflow: embedded ? 'visible' : 'hidden',
         background: isMobile ? '#F2F2F7' : 'transparent',
       }}
     >
-      {/* Top Bar: Month Cycle + Admin Controls */}
-      <div
-        style={{
-          padding: isMobile ? '10px 14px 8px' : '4px 0 14px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          flexShrink: 0,
-          background: isMobile ? '#F2F2F7' : 'transparent',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <button
-              type="button"
-              onClick={() => setCycle(getPrevCycle(cycle))}
-              aria-label="Previous month"
-              style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <div style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', minWidth: '132px', textAlign: 'center' }}>
-              {formatCycleLabel(cycle)}
-            </div>
-            <button
-              type="button"
-              onClick={() => setCycle(getNextCycle(cycle))}
-              aria-label="Next month"
-              style={{ width: 34, height: 34, borderRadius: 10, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          {canViewAllClients && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {isAdmin && (
+      {/* Compact Top Bar: Month Cycle + Admin Controls (hidden on Roadmaps/Ideas/Team when embedded) */}
+      {(showCycleBar || !embedded || toastMsg) && (
+        <div
+          style={{
+            padding: embedded ? '4px 12px 6px' : (isMobile ? '8px 14px 6px' : '4px 0 12px'),
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            flexShrink: 0,
+            background: isMobile ? '#F2F2F7' : 'transparent',
+          }}
+        >
+          {showCycleBar && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <button
                   type="button"
-                  onClick={() => setOffDayOpen(true)}
-                  style={{ height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                  onClick={() => setCycle(getPrevCycle(cycle))}
+                  aria-label="Previous month"
+                  style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                 >
-                  <Calendar size={14} /> Off-Days
+                  <ChevronLeft size={15} />
                 </button>
+                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', minWidth: '106px', textAlign: 'center' }}>
+                  {formatCycleLabel(cycle)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCycle(getNextCycle(cycle))}
+                  aria-label="Next month"
+                  style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              {canViewAllClients && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setOffDayOpen(true)}
+                      title="Off-Days"
+                      style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#334155', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                    >
+                      <Calendar size={12} /> Off
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSyncCycle}
+                    disabled={syncing}
+                    title="Sync Month"
+                    style={{ height: 28, padding: '0 8px', borderRadius: 8, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                  >
+                    <RefreshCw size={12} className={syncing ? 'spin' : ''} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddOnForm((p) => ({ ...p, clientId: lockedClientId || p.clientId || clients.find((c) => c.status !== 'Closed')?.id || '' }));
+                      setAddOnOpen(true);
+                    }}
+                    style={{ height: 28, padding: '0 9px', borderRadius: 8, border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
+                  >
+                    <Plus size={13} /> Add
+                  </button>
+                </div>
               )}
-              <button
-                type="button"
-                onClick={handleSyncCycle}
-                disabled={syncing}
-                style={{ height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#0066CC', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
-              >
-                <RefreshCw size={13} className={syncing ? 'spin' : ''} /> {syncing ? 'Syncing' : 'Sync'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAddOnForm((p) => ({ ...p, clientId: p.clientId || clients.find((c) => c.status !== 'Closed')?.id || '' }));
-                  setAddOnOpen(true);
-                }}
-                style={{ height: 34, padding: '0 12px', borderRadius: 10, border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-              >
-                <Plus size={15} /> Add-On
-              </button>
+            </div>
+          )}
+
+          {/* Only show internal pill tabs when NOT embedded inside EvoBoard (zero duplicate nav!) */}
+          {!embedded && (
+            <div
+              style={{
+                display: 'flex',
+                gap: '6px',
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                paddingBottom: '2px',
+                scrollbarWidth: 'none',
+              }}
+            >
+              {tabs.map((t) => {
+                const active = activeTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setActiveTab(t.key)}
+                    style={{
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                      padding: '7px 12px',
+                      borderRadius: '10px',
+                      border: active ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                      background: active ? '#0066CC' : '#FFFFFF',
+                      color: active ? '#FFFFFF' : '#334155',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {toastMsg && (
+            <div style={{ padding: '8px 11px', borderRadius: 10, background: '#0F172A', color: '#FFFFFF', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Sparkles size={13} color="#38BDF8" />
+              <span>{toastMsg}</span>
             </div>
           )}
         </div>
-
-        {/* Horizontally Scrollable Pill Tabs (clean on any screen width) */}
-        <div
-          style={{
-            display: 'flex',
-            gap: '6px',
-            overflowX: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            paddingBottom: '2px',
-            scrollbarWidth: 'none',
-          }}
-        >
-          {tabs.map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                style={{
-                  flexShrink: 0,
-                  whiteSpace: 'nowrap',
-                  padding: '8px 13px',
-                  borderRadius: '11px',
-                  border: active ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-                  background: active ? '#0066CC' : '#FFFFFF',
-                  color: active ? '#FFFFFF' : '#334155',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {toastMsg && (
-          <div style={{ padding: '9px 12px', borderRadius: 12, background: '#0F172A', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sparkles size={14} color="#38BDF8" />
-            <span>{toastMsg}</span>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Scrollable Body */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
-          overflowY: 'auto',
+          overflowY: embedded ? 'visible' : 'auto',
           WebkitOverflowScrolling: 'touch',
-          padding: isMobile ? '6px 14px 110px' : '6px 0 40px',
+          padding: embedded ? '4px 12px 24px' : (isMobile ? '4px 14px 96px' : '4px 0 36px'),
           display: 'flex',
           flexDirection: 'column',
-          gap: '12px',
+          gap: '10px',
         }}
       >
-        {/* Month Pulse Strip */}
-        <div
-          style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            padding: '14px 16px',
-            boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
-            border: '1px solid rgba(15,23,42,0.04)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
-              {overallPace.published}/{overallPace.committed} Delivered ({overallPace.percentDone}%)
+        {/* Ultra-Compact Month Pulse Strip */}
+        {showPulseStrip && (
+          <div
+            style={{
+              background: '#FFFFFF',
+              borderRadius: '12px',
+              padding: '9px 12px',
+              boxShadow: '0 1px 3px rgba(15,23,42,0.05)',
+              border: '1px solid rgba(15,23,42,0.04)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '5px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                {overallPace.published}/{overallPace.committed} Delivered ({overallPace.percentDone}%)
+                {overallPace.lateCount > 0 && (
+                  <span style={{ color: '#DC2626', marginLeft: '6px' }}>· {overallPace.lateCount} late</span>
+                )}
+              </span>
+              <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: paceBadge.bg, color: paceBadge.color }}>
+                {paceBadge.label} · {overallPace.workingDaysLeft}d left
+              </span>
             </div>
-            <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 9px', borderRadius: '999px', background: paceBadge.bg, color: paceBadge.color }}>
-              {paceBadge.label}
-            </span>
+            <div style={{ height: '5px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${overallPace.percentDone}%`,
+                  height: '100%',
+                  borderRadius: '999px',
+                  background:
+                    overallPace.status === 'critical'
+                      ? '#EF4444'
+                      : overallPace.status === 'at_risk'
+                      ? '#F59E0B'
+                      : '#10B981',
+                }}
+              />
+            </div>
           </div>
-          <div style={{ height: '7px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden', marginBottom: '8px', position: 'relative' }}>
-            <div
-              style={{
-                width: `${overallPace.percentDone}%`,
-                height: '100%',
-                borderRadius: '999px',
-                background:
-                  overallPace.status === 'critical'
-                    ? '#EF4444'
-                    : overallPace.status === 'at_risk'
-                    ? '#F59E0B'
-                    : '#10B981',
-                transition: 'width 0.3s ease',
-              }}
-            />
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>
-            <span>Day {overallPace.workingDaysElapsed}/{overallPace.workingDaysTotal} working ({overallPace.workingDaysLeft}d left)</span>
-            <span>·</span>
-            <span>Expected {overallPace.expectedPercent}%</span>
-            {overallPace.lateCount > 0 && (
-              <span style={{ color: '#DC2626', fontWeight: 700 }}>· {overallPace.lateCount} late</span>
-            )}
-            {overallPace.addOnCount > 0 && (
-              <span style={{ color: '#7C3AED', fontWeight: 700 }}>· {overallPace.addOnCount} add-ons</span>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* TAB 1: TODAY / COMMAND CENTER */}
         {activeTab === 'today' && (
