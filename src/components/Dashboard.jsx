@@ -40,9 +40,10 @@ const Dashboard = () => {
 
   // ── MOBILE RENDER ──────────────────────────────────────────
   if (isMobile) {
-    const myTasks = isAdmin ? tasks : tasks.filter(t => t.assigneeId === currentUser?.uid);
-    const pending = myTasks.filter(t => t.status !== 'Done');
-    const done    = myTasks.filter(t => t.status === 'Done');
+    const myTasks = (isAdmin ? tasks : tasks.filter(t => t.assigneeId === currentUser?.uid)).filter(t => t.type !== 'delivery_stage');
+    const isTaskDone = (t) => t.status === 'Done' || t.status === 'Completed' || t.status === 'Late Submit';
+    const pending = myTasks.filter(t => !isTaskDone(t));
+    const done    = myTasks.filter(t => isTaskDone(t));
     const todayStr = new Date().toISOString().split('T')[0];
     const todayDone = done.filter(t => {
       try { return t.completedAt && new Date(typeof t.completedAt === 'object' && t.completedAt.toDate ? t.completedAt.toDate() : t.completedAt).toISOString().split('T')[0] === todayStr; }
@@ -64,7 +65,7 @@ const Dashboard = () => {
 
     const quickActions = [
       { label: 'My Day',   icon: <Target size={22} color="white"/>,       bg: 'linear-gradient(135deg,#0066CC,#0044AA)', nav: 'myday'    },
-      { label: 'Tasks',    icon: <CheckSquare size={22} color="white"/>,  bg: 'linear-gradient(135deg,#34C759,#248A3D)', nav: 'instant'  },
+      { label: 'Tasks',    icon: <CheckSquare size={22} color="white"/>,  bg: 'linear-gradient(135deg,#34C759,#248A3D)', nav: 'evoboard' },
       { label: 'Chat',     icon: <MessageSquare size={22} color="white"/>,bg: 'linear-gradient(135deg,#5AC8FA,#0066CC)', nav: 'whatsapp' },
       { label: 'Calendar', icon: <Activity size={22} color="white"/>,     bg: 'linear-gradient(135deg,#FF3B30,#FF6B6B)', nav: 'calendar' },
     ];
@@ -120,8 +121,8 @@ const Dashboard = () => {
 
             {/* Fast Workspace Strip */}
             <div className="mob-fast-strip" style={{ marginBottom: 14 }}>
-              <button className="mob-fast-chip mob-fast-chip--primary" onClick={() => window.dispatchEvent(new CustomEvent('open-command-palette', { detail: { mode: 'create' } }))}>
-                <Zap size={14} /> Quick Task
+              <button className="mob-fast-chip mob-fast-chip--primary" onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))}>
+                <Zap size={14} /> + Give Work
               </button>
               <button className="mob-fast-chip mob-fast-chip--orange" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'alarms' } }))}>
                 <Clock size={14} /> Work Alarms

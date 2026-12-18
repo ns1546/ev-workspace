@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
+import { useNotifications } from '../contexts/NotificationContext';
 import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2 } from 'lucide-react';
 import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
@@ -17,8 +18,9 @@ import { useConfirm } from '../contexts/ConfirmContext';
 
 const MyDay = () => {
   const { confirm } = useConfirm();
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
   const { logActivity } = useActivity();
+  const { sendNotification } = useNotifications();
   const isMobile = useIsMobile();
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
@@ -239,13 +241,17 @@ const MyDay = () => {
     });
   }, [myTasks, selectedDate]);
 
+  const isMyTaskDone = (t) => t?.status === 'Done' || t?.status === 'Completed' || t?.status === 'Late Submit' || t?.status === 'pending_edit';
+  const getMyTaskLink = (t) => t?.workLink || t?.assigneeLink || '';
+  const getMyTaskNotes = (t) => t?.submissionNotes || t?.assigneeNotes || '';
+
   const wizardTasks = useMemo(() => {
     let combined = [];
     if (historyMode) {
-      combined = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit');
+      combined = myTasks.filter(t => isMyTaskDone(t));
     } else {
       // Show ALL pending assigned tasks reliably (never hide tasks due to date mismatch)
-      combined = myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed' && t.status !== 'pending_edit');
+      combined = myTasks.filter(t => !isMyTaskDone(t));
     }
     if (searchQuery) {
       combined = combined.filter(t => getTaskDisplayTitle(t).toLowerCase().includes(searchQuery.toLowerCase()));
@@ -283,9 +289,9 @@ const MyDay = () => {
   const activeTaskGlobalIndex = wizardTasks.findIndex(t => t.id === activeTaskId);
 
   useEffect(() => {
-    if (activeTask?.submissionNotes) setResponseNotes(activeTask.submissionNotes);
-    else setResponseNotes('');
-    setResponseWorkLink(activeTask?.workLink || '');
+    const notes = activeTask?.submissionNotes || activeTask?.assigneeNotes || '';
+    setResponseNotes(notes);
+    setResponseWorkLink(activeTask?.workLink || activeTask?.assigneeLink || '');
   }, [activeTask?.id]);
 
   const handleSkip = () => {
@@ -310,16 +316,32 @@ const MyDay = () => {
     const isEvent = overrideTask && typeof overrideTask.preventDefault === 'function';
     const targetTask = (!overrideTask || isEvent) ? activeTask : overrideTask;
     if (!targetTask) return;
+    const isActiveSheet = targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id;
+    const cleanNotes = isActiveSheet ? responseNotes : getMyTaskNotes(targetTask);
+    const cleanLink = isActiveSheet ? normalizeWorkUrl(responseWorkLink) : getMyTaskLink(targetTask);
+    const today = new Date().toISOString().split('T')[0];
+    const submittedLate = Boolean(targetTask.dueDate && today > targetTask.dueDate);
+    const now = Date.now();
     await updateDoc(doc(db, 'tasks', targetTask.id), {
-      status: 'Done', completedAt: Date.now(),
-      submissionNotes: (targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id)
-        ? responseNotes
-        : (targetTask.submissionNotes || ''),
-      workLink: (targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id)
-        ? normalizeWorkUrl(responseWorkLink)
-        : (targetTask.workLink || ''),
+      status: 'Done',
+      submittedLate,
+      completedAt: now,
+      submittedAt: now,
+      submissionNotes: cleanNotes,
+      assigneeNotes: cleanNotes,
+      workLink: cleanLink,
+      assigneeLink: cleanLink,
+      reopenReason: '',
+    });
+    sendNotification?.({
+      title: 'Work Submitted',
+      body: `${userData?.name || 'Teammate'} completed: ${getTaskDisplayTitle(targetTask)}`,
+      module: 'evoboard',
+      targetUid: 'admin',
+      type: submittedLate ? 'warning' : 'success',
     });
     logActivity({ action: 'COMPLETE_DASHBOARD_TASK', module: 'myday', detail: `Completed: ${getTaskDisplayTitle(targetTask)}` });
+    showMyDayToast('Work submitted & marked Done!');
     if (targetTask.id === activeTask?.id) handleSkip();
     if (isMobile) { setMobileDetailOpen(false); setMobileDetailTask(null); }
   };
@@ -328,9 +350,9 @@ const MyDay = () => {
     const isEvent = overrideTask && overrideTask.nativeEvent;
     const targetTask = (!overrideTask || isEvent) ? activeTask : overrideTask;
     if (!targetTask) return;
-    if (await confirm('Undo this task?')) {
-      await updateDoc(doc(db, 'tasks', targetTask.id), { status: 'pending', completedAt: null, editRequested: false });
-      logActivity({ action: 'UNDO_TASK', module: 'myday', detail: `Undid: ${getTaskDisplayTitle(targetTask)}` });
+    if (await confirm('Reopen this task?')) {
+      await updateDoc(doc(db, 'tasks', targetTask.id), { status: 'Pending', completedAt: null, editRequested: false });
+      logActivity({ action: 'UNDO_TASK', module: 'myday', detail: `Reopened: ${getTaskDisplayTitle(targetTask)}` });
       if (isMobile) { setMobileDetailOpen(false); setMobileDetailTask(null); }
     }
   };
@@ -345,8 +367,8 @@ const MyDay = () => {
 
     const openDetail = (task) => {
       setMobileDetailTask(task);
-      setResponseNotes(task.submissionNotes || '');
-      setResponseWorkLink(task.workLink || '');
+      setResponseNotes(getMyTaskNotes(task));
+      setResponseWorkLink(getMyTaskLink(task));
       setMobileDetailOpen(true);
     };
 
@@ -361,9 +383,9 @@ const MyDay = () => {
       } catch { return ''; }
     };
 
-    const totalPendingRegular = myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed' && t.status !== 'pending_edit').length;
+    const totalPendingRegular = myTasks.filter(t => !isMyTaskDone(t)).length;
     const totalPendingAll = totalPendingRegular + stageWorkCount;
-    const totalDoneAll = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit').length;
+    const totalDoneAll = myTasks.filter(t => isMyTaskDone(t)).length;
 
     const renderCleanTaskCard = (task) => {
       const dl = getTaskDeadlineInfo(task);
@@ -530,7 +552,9 @@ const MyDay = () => {
             </div>
           ) : historyMode ? (
             <div style={{ padding: '4px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {histTasks.map(task => (
+              {histTasks.map(task => {
+                const link = getMyTaskLink(task);
+                return (
                 <div
                   key={task.id}
                   onClick={() => openDetail(task)}
@@ -542,12 +566,22 @@ const MyDay = () => {
                       {getTaskDisplayTitle(task)}
                     </div>
                     <div style={{ fontSize: '11.5px', color: '#8E8E93', marginTop: 2 }}>
-                      {task.clientId ? `${getClientName(task)} · ` : ''}{formatDate(task.completedAt || task.createdAt)}
+                      {task.clientId ? `${getClientName(task)} · ` : ''}{formatDate(task.completedAt || task.submittedAt || task.createdAt)}
                     </div>
                   </div>
+                  {link && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); openWorkLink(link); }}
+                      style={{ padding: '6px 9px', borderRadius: '8px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      <ExternalLink size={11} /> Link
+                    </button>
+                  )}
                   <ChevronRight size={16} color="#CBD5E1" />
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : wizardTasks.length > 0 ? (
             <div style={{ padding: '4px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -664,7 +698,7 @@ const MyDay = () => {
                 </div>
 
                 {/* Response notes + Google Drive / Work Link */}
-                {mobileDetailTask.status !== 'Done' && (
+                {!isMyTaskDone(mobileDetailTask) && (
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' }}>
                       <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Drive / Work Link</p>
@@ -713,11 +747,11 @@ const MyDay = () => {
                 )}
 
                 {/* Submitted Drive / Work Link (direct click, no copy needed) */}
-                {mobileDetailTask.workLink && (
+                {getMyTaskLink(mobileDetailTask) && (
                   <div style={{ padding: '12px 16px 0' }}>
                     <button
                       type="button"
-                      onClick={() => openWorkLink(mobileDetailTask.workLink)}
+                      onClick={() => openWorkLink(getMyTaskLink(mobileDetailTask))}
                       style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={15} /> Open Submitted Drive / Work Link</span>
@@ -727,13 +761,13 @@ const MyDay = () => {
                 )}
 
                 {/* Submitted notes (read-only) */}
-                {mobileDetailTask.submissionNotes && mobileDetailTask.status === 'Done' && (
+                {getMyTaskNotes(mobileDetailTask) && isMyTaskDone(mobileDetailTask) && (
                   <>
                     <p className="mob-sec-hdr">Submitted Notes</p>
                     <div className="mob-group" style={{ marginBottom:0 }}>
                       <div style={{ padding:'14px 16px' }}>
                         <MobileExpandableText
-                          text={mobileDetailTask.submissionNotes}
+                          text={getMyTaskNotes(mobileDetailTask)}
                           title="Submitted Notes"
                           maxLines={3}
                           threshold={100}
@@ -774,15 +808,15 @@ const MyDay = () => {
                     </div>
                   );
                 })()}
-                {mobileDetailTask.status !== 'Done' && mobileDetailTask.status !== 'pending_edit' ? (
+                {!isMyTaskDone(mobileDetailTask) ? (
                   <button className="mob-btn mob-btn--green"
                     onClick={() => handleSubmitResponse(mobileDetailTask)}>
-                    <CheckCircle size={20} /> Mark as Done
+                    <CheckCircle size={20} /> Submit Work &amp; Mark Done
                   </button>
-                ) : mobileDetailTask.status === 'Done' ? (
+                ) : mobileDetailTask.status !== 'pending_edit' ? (
                   <button className="mob-btn mob-btn--ghost"
                     onClick={() => handleUndo(mobileDetailTask)}>
-                    ↩ Undo Completion
+                    ↩ Reopen Task
                   </button>
                 ) : (
                   <button className="mob-btn mob-btn--ghost" disabled>

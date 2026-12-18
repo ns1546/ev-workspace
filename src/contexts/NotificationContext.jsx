@@ -41,7 +41,7 @@ export const NotificationProvider = ({ children }) => {
       evoboardCount = 0;
       snap.forEach(d => {
         const t = d.data();
-        const isDone = t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit';
+        const isDone = t.status === 'Done' || t.status === 'Completed' || t.status === 'Late Submit' || t.status === 'pending_edit';
         if (!isDone) {
           // Exclude delivery_stage mirror tasks so badge matches MyDay To Do (N) 1:1
           if (t.assigneeId === currentUser.uid && t.type !== 'delivery_stage') {

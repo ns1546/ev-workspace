@@ -578,12 +578,18 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
                   <button
                     type="button"
                     onClick={() => {
-                      setAddOnForm((p) => ({ ...p, clientId: lockedClientId || p.clientId || clients.find((c) => c.status !== 'Closed')?.id || '' }));
-                      setAddOnOpen(true);
+                      window.dispatchEvent(
+                        new CustomEvent('open-give-work', {
+                          detail: {
+                            mode: 'steps',
+                            clientId: lockedClientId || clients.find((c) => c.status !== 'Closed')?.id || '',
+                          },
+                        })
+                      );
                     }}
                     style={{ height: 28, padding: '0 9px', borderRadius: 8, border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}
                   >
-                    <Plus size={13} /> Add
+                    <Plus size={13} /> Give Work
                   </button>
                 </div>
               )}

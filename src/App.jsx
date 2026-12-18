@@ -79,6 +79,7 @@ import AdvancedAnalytics from './components/AdvancedAnalytics';
 import UserProfileModal from './components/UserProfileModal';
 import ArchiveTrash from './components/ArchiveTrash';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
+import UnifiedCreateWorkModal from './components/UnifiedCreateWorkModal';
 import NovaAssistant from './components/NovaAssistant';
 import GlobalDataInspector from './components/GlobalDataInspector';
 import TaskReminderService from './components/TaskReminderService';
@@ -179,7 +180,7 @@ const App = () => {
 
   const pageTitles = {
     dashboard: 'Dashboard', myday: 'My Day', evonotes: 'Evo Notes',
-    clients: 'Clients & Services', evoboard: 'EvoBoard', instant: 'Instant Work',
+    clients: 'Clients & Services', evoboard: 'Tasks', instant: 'Instant Timers',
     team: 'Team Directory', calendar: 'Calendar', meetings: 'Meetings',
     whatsapp: 'WhatsApp Chat', mailbox: 'Evorise Mail',
     notifications: 'Notifications', sessionlogs: 'System Audits',
@@ -506,7 +507,7 @@ const App = () => {
         
         {/* Mobile App Bar — Upgraded Professional Workspace Header */}
         {isMobile && activeMenu !== 'whatsapp' && (() => {
-          const isRootTab = ['dashboard', 'instant', 'myday', 'whatsapp'].includes(activeMenu);
+          const isRootTab = ['dashboard', 'evoboard', 'instant', 'myday', 'whatsapp'].includes(activeMenu);
           const headerSub = activeMenu === 'dashboard'
             ? (unreadCount > 0 ? `${unreadCount} unread alert${unreadCount > 1 ? 's' : ''}` : 'Evorise Workspace')
             : activeMenu === 'notifications'
@@ -561,7 +562,6 @@ const App = () => {
                   className="mobile-icon-btn mobile-icon-btn--accent"
                   onClick={() => {
                     const contextFabMap = {
-                      evoboard: isAdmin ? 'mobile-fab-evoboard' : null,
                       clients: 'mobile-fab-clients',
                       noticeboard: 'mobile-fab-noticeboard',
                       evonotes: 'mobile-fab-evonotes',
@@ -576,7 +576,7 @@ const App = () => {
                     if (contextFabMap[activeMenu]) {
                       window.dispatchEvent(new CustomEvent(contextFabMap[activeMenu]));
                     } else {
-                      window.dispatchEvent(new CustomEvent('open-command-palette', { detail: { mode: 'create' } }));
+                      window.dispatchEvent(new CustomEvent('open-give-work'));
                     }
                   }}
                   aria-label="Quick Create"
@@ -752,18 +752,17 @@ const App = () => {
             <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'dashboard' ? 'var(--blue)' : '#64748B' }}>Home</span>
           </button>
 
-          {/* Tasks / EvoBoard */}
+          {/* Tasks — 1-tap direct navigation (zero intermediate popup!) */}
           <button
-            className={`mobile-nav-tab ${activeMenu === 'instant' || activeMenu === 'evoboard' ? 'active' : ''}`}
-            onClick={() => { setIsTasksMenuOpen(prev => !prev); setIsMobileMoreOpen(false); }}
+            className={`mobile-nav-tab ${activeMenu === 'evoboard' ? 'active' : ''}`}
+            onClick={() => mobileNavNavigate('evoboard')}
             aria-label="Tasks"
           >
-            <div className={`mobile-nav-tab__icon-wrap ${(badges?.evoboard > 0 || badges?.instant > 0) ? 'animate-icon-ring' : ''}`}>
-              <CheckSquare size={22} strokeWidth={activeMenu === 'instant' || activeMenu === 'evoboard' ? 2.4 : 1.9} color={activeMenu === 'instant' || activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B'} />
-              {badges?.evoboard > 0 && <span className="mobile-nav-badge" style={{ right: 'auto', left: '0px', background: 'var(--color-deep-orange)' }}>{badges.evoboard > 9 ? '9+' : badges.evoboard}</span>}
-              {badges?.instant > 0 && <span className="mobile-nav-badge" style={{ right: '0px', background: '#007AFF' }}>{badges.instant > 9 ? '9+' : badges.instant}</span>}
+            <div className={`mobile-nav-tab__icon-wrap ${badges?.evoboard > 0 ? 'animate-icon-ring' : ''}`}>
+              <CheckSquare size={22} strokeWidth={activeMenu === 'evoboard' ? 2.4 : 1.9} color={activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B'} />
+              {badges?.evoboard > 0 && <span className="mobile-nav-badge" style={{ background: 'var(--color-deep-orange)' }}>{badges.evoboard > 9 ? '9+' : badges.evoboard}</span>}
             </div>
-            <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'instant' || activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B' }}>Tasks</span>
+            <span className="mobile-nav-tab__label" style={{ color: activeMenu === 'evoboard' ? 'var(--blue)' : '#64748B' }}>Tasks</span>
           </button>
 
           {/* Chat */}
@@ -1044,6 +1043,7 @@ const App = () => {
         />
       )}
       <GlobalCommandPalette />
+      <UnifiedCreateWorkModal />
       <NovaAssistant />
       <GlobalDataInspector />
       <TaskReminderService />

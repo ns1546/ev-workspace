@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
-import { collection, onSnapshot, doc, updateDoc, writeBatch, addDoc, query } from 'firebase/firestore';
-import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ChevronDown } from 'lucide-react';
+import { collection, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, addDoc, query, where } from 'firebase/firestore';
+import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw } from 'lucide-react';
 import DeliveryHub from './DeliveryHub';
+import AutoGrowTextarea from './AutoGrowTextarea';
+import { canEditPage } from '../utils/permissions';
+import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { useActivity } from '../contexts/ActivityContext';
@@ -17,6 +20,8 @@ const EvoBoard = () => {
   const { confirm } = useConfirm();
   const { currentUser, userData } = useAuth();
   const isAdmin = userData?.role === 'Admin' || userData?.role === 'Partner' || userData?.role === 'Administrator';
+  const roleLower = (userData?.role || '').toLowerCase();
+  const canSeeAllTasks = isAdmin || roleLower === 'manager' || roleLower === 'lead' || canEditPage(userData, 'evoboard');
   const isMobile = useIsMobile();
   const { sendNotification, notifications = [], markAsRead, markModuleAsRead } = useNotifications();
   const evoUnreadAlerts = useMemo(
@@ -36,143 +41,58 @@ const EvoBoard = () => {
   const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
 
   const EVO_SECTIONS = useMemo(() => [
-    { key: 'Tasks', label: 'All Work', desc: 'Individual tasks + Monthly stages fused together', icon: ListTodo, color: '#0066CC', bg: 'rgba(0,102,204,0.12)' },
-    { key: 'Clients Pace', label: 'Clients Pace & Gap', desc: 'Monthly delivered vs owed per client & delay report', icon: Layers, color: '#AF52DE', bg: 'rgba(175,82,222,0.14)' },
-    { key: 'Pipeline', label: 'Stage Pipeline', desc: 'Visual stage bottlenecks (Brief → Shoot → Edit → Publish)', icon: LayoutGrid, color: '#6366F1', bg: 'rgba(99,102,241,0.14)' },
-    { key: 'Roadmaps', label: 'Client Roadmaps', desc: 'Visual strategy, milestones, Done/Not Done & comments', icon: Flag, color: '#0EA5E9', bg: 'rgba(14,165,233,0.14)' },
-    { key: 'Idea Vault', label: 'Idea Vault', desc: 'Capture future reel/campaign ideas & revisit alerts', icon: Lightbulb, color: '#F59E0B', bg: 'rgba(245,158,11,0.14)' },
-    { key: 'Team Status', label: 'Team & Workload', desc: 'Team workload, busy blocks & live status', icon: UsersIcon, color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
-    { key: 'Client Services', label: 'Client Services', desc: 'Packages & assigned services per client', icon: Briefcase, color: '#FF6820', bg: 'rgba(255,104,32,0.14)' },
-  ], []);
-
-  const currentSection = EVO_SECTIONS.find((s) => s.key === activeEngineTab) || EVO_SECTIONS[0];
+    { key: 'Tasks', label: 'Tasks', icon: ListTodo, color: '#0066CC' },
+    { key: 'Clients Pace', label: 'Client Progress', icon: Layers, color: '#7C3AED' },
+    { key: 'Roadmaps', label: 'Roadmaps', icon: Flag, color: '#0EA5E9' },
+    { key: 'Idea Vault', label: 'Ideas', icon: Lightbulb, color: '#F59E0B' },
+    ...(canSeeAllTasks ? [{ key: 'Team Status', label: 'Team', icon: UsersIcon, color: '#10B981' }] : []),
+  ], [canSeeAllTasks]);
 
   const renderSectionSwitcher = (rightControls = null) => {
-    const ActiveIcon = currentSection.icon;
     return (
-      <>
-        <div style={{ padding: isMobile ? '6px 12px 6px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={() => setSectionMenuOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              height: '36px',
-              padding: '0 10px 0 6px',
-              borderRadius: '11px',
-              border: '1px solid rgba(15,23,42,0.08)',
-              background: '#FFFFFF',
-              boxShadow: '0 1px 4px rgba(15,23,42,0.05)',
-              cursor: 'pointer',
-              maxWidth: rightControls ? '58%' : '100%',
-            }}
-          >
-            <span style={{ width: '26px', height: '26px', borderRadius: '8px', background: currentSection.bg, color: currentSection.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <ActiveIcon size={14} />
-            </span>
-            <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {currentSection.label}
-            </span>
-            <ChevronDown size={15} color="#64748B" style={{ flexShrink: 0 }} />
-          </button>
-
-          {rightControls && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-              {rightControls}
-            </div>
-          )}
+      <div style={{ padding: isMobile ? '6px 12px 4px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', flex: 1, minWidth: 0 }}>
+          {EVO_SECTIONS.map((sec) => {
+            const Icon = sec.icon;
+            const active = activeEngineTab === sec.key;
+            return (
+              <button
+                key={sec.key}
+                type="button"
+                onClick={() => {
+                  setActiveEngineTab(sec.key);
+                  setCurrentPage(1);
+                }}
+                style={{
+                  flexShrink: 0,
+                  height: '34px',
+                  padding: '0 11px',
+                  borderRadius: '10px',
+                  border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.08)',
+                  background: active ? sec.color : '#FFFFFF',
+                  color: active ? '#FFFFFF' : '#334155',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Icon size={13} />
+                <span>{sec.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        {sectionMenuOpen && createPortal(
-          <div
-            onClick={() => setSectionMenuOpen(false)}
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15,23,42,0.5)',
-              backdropFilter: 'blur(4px)',
-              zIndex: 10090,
-              display: 'flex',
-              alignItems: 'flex-end',
-              justifyContent: 'center',
-              animation: 'fadeIn 0.16s ease-out',
-            }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                width: '100%',
-                maxWidth: '480px',
-                maxHeight: '85dvh',
-                background: '#F2F2F7',
-                borderRadius: '24px 24px 0 0',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '0 -12px 40px rgba(15,23,42,0.22)',
-                animation: 'mobile-page-in 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              <div style={{ padding: '10px 18px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Workspace</div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Jump to any workspace view</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSectionMenuOpen(false)}
-                  style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 14px calc(36px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {EVO_SECTIONS.map((sec) => {
-                  const Icon = sec.icon;
-                  const active = activeEngineTab === sec.key;
-                  return (
-                    <button
-                      key={sec.key}
-                      type="button"
-                      onClick={() => {
-                        setActiveEngineTab(sec.key);
-                        setCurrentPage(1);
-                        setSectionMenuOpen(false);
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '12px 13px',
-                        borderRadius: '15px',
-                        border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
-                        background: '#FFFFFF',
-                        boxShadow: active ? `0 4px 14px ${sec.bg}` : '0 1px 3px rgba(15,23,42,0.04)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '12px',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: sec.bg, color: sec.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Icon size={19} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: '14.5px', fontWeight: 800, color: active ? sec.color : '#0F172A' }}>{sec.label}</div>
-                        <div style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748B', marginTop: '1px' }}>{sec.desc}</div>
-                      </div>
-                      <ChevronRight size={17} color={active ? sec.color : '#CBD5E1'} style={{ flexShrink: 0 }} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>,
-          document.body
+        {rightControls && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+            {rightControls}
+          </div>
         )}
-      </>
+      </div>
     );
   };
   
@@ -226,6 +146,36 @@ const EvoBoard = () => {
   const [teamSearch, setTeamSearch] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [auditTask, setAuditTask] = useState(null);
+  const [monthlyActiveCount, setMonthlyActiveCount] = useState(0);
+  const [redoReason, setRedoReason] = useState('');
+
+  const isDoneTask = (t) => t?.status === 'Done' || t?.status === 'Completed' || t?.status === 'Late Submit';
+  const getTaskLink = (t) => t?.workLink || t?.assigneeLink || '';
+  const getTaskSubmittedNotes = (t) => t?.submissionNotes || t?.assigneeNotes || '';
+
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    const now = new Date();
+    const curCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const unsubDeliv = onSnapshot(
+      query(collection(db, 'deliverables'), where('cycle', '==', curCycle)),
+      (snap) => {
+        let count = 0;
+        snap.forEach((d) => {
+          const item = d.data();
+          if (item.status === 'published' || item.status === 'skipped') return;
+          if (!canSeeAllTasks) {
+            const owns = (item.stages || []).some((s) => s.ownerId === currentUser.uid && s.status !== 'done' && s.status !== 'skipped');
+            if (!owns) return;
+          }
+          count++;
+        });
+        setMonthlyActiveCount(count);
+      },
+      () => {}
+    );
+    return () => unsubDeliv();
+  }, [currentUser?.uid, canSeeAllTasks]);
 
   const formatAuditTime = (val) => {
     if (!val) return 'Not recorded';
@@ -304,11 +254,10 @@ const EvoBoard = () => {
     return () => window.removeEventListener('focus-task', handleFocusTask);
   }, []);
 
-  // FAB listener for mobile create task
+  // FAB listener for mobile create task -> Unified Give Work sheet
   useEffect(() => {
     const handler = () => {
-      setNewTaskForm({ taskName: '', assigneeId: '', priority: '', dueDate: '', clientId: '' });
-      setMobileCreateOpen(true);
+      window.dispatchEvent(new CustomEvent('open-give-work'));
     };
     window.addEventListener('mobile-fab-evoboard', handler);
     return () => window.removeEventListener('mobile-fab-evoboard', handler);
@@ -339,28 +288,10 @@ const EvoBoard = () => {
 
     const unsubTasks = onSnapshot(collection(db, 'tasks'), (snap) => {
       const data = [];
-      const batch = writeBatch(db);
-      let needsBatchCommit = false;
-      const today = new Date().toISOString().split('T')[0];
-
       snap.forEach(docSnap => {
         const t = { id: docSnap.id, ...docSnap.data() };
-        
-        // Auto-Missed Logic
-        if (t.dueDate && t.status !== 'Done' && t.status !== 'Late Submit' && t.status !== 'Missed') {
-          if (today > t.dueDate) {
-            t.status = 'Missed';
-            const taskRef = doc(db, 'tasks', docSnap.id);
-            batch.update(taskRef, { status: 'Missed' });
-            needsBatchCommit = true;
-          }
-        }
         data.push(t);
       });
-      
-      if (needsBatchCommit) {
-        batch.commit().catch(e => console.error("Error auto-updating missed tasks", e));
-      }
       setTasks(data);
     });
 
@@ -408,8 +339,9 @@ const EvoBoard = () => {
     setActiveEngineTab('Tasks');
     if (isMobile) {
       setMobileDetail(task);
-      setMobileNotes(task.assigneeNotes || '');
-      setMobileLink(task.assigneeLink || '');
+      setMobileNotes(task.submissionNotes || task.assigneeNotes || '');
+      setMobileLink(task.workLink || task.assigneeLink || '');
+      setRedoReason('');
     } else {
       setActiveTask(task);
       setIsTaskModalOpen(true);
@@ -441,16 +373,23 @@ const EvoBoard = () => {
     return () => window.removeEventListener('open-task', handleOpenTask);
   }, [tasks, isMobile]);
 
-  // Filter & Sort Logic
+  // Filter & Sort Logic (excludes delivery_stage mirrors so Step-by-Step items never duplicate!)
   const filteredAndSortedTasks = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
     let result = tasks.filter(task => {
+      if (task.type === 'delivery_stage') return false;
+      if (!canSeeAllTasks && task.assigneeId !== currentUser?.uid) return false;
+
+      const done = isDoneTask(task);
+      const late = !done && Boolean((task.dueDate && todayStr > task.dueDate) || task.status === 'Missed');
+
       // Status Tab Match
       let statusMatch = true;
       if (activeStatusTab !== 'Total') {
-        if (activeStatusTab === 'Done' && task.status !== 'Done') statusMatch = false;
-        if (activeStatusTab === 'Unassigned' && (task.assigneeId || task.status === 'Done')) statusMatch = false;
-        if (activeStatusTab === 'Assigned' && (!task.assigneeId || task.status === 'Done' || task.status === 'Missed' || task.status === 'Late Submit')) statusMatch = false;
-        if (activeStatusTab === 'Missed' && task.status !== 'Missed' && task.status !== 'Late Submit') statusMatch = false;
+        if (activeStatusTab === 'Done' && !done) statusMatch = false;
+        if (activeStatusTab === 'Unassigned' && (task.assigneeId || done)) statusMatch = false;
+        if (activeStatusTab === 'Assigned' && (!task.assigneeId || done)) statusMatch = false;
+        if (activeStatusTab === 'Missed' && !late) statusMatch = false;
       }
       
       // Dropdown Filters
@@ -484,10 +423,13 @@ const EvoBoard = () => {
     });
 
     return result;
-  }, [tasks, activeStatusTab, filterClient, filterUser, filterPriority, searchQuery, sortConfig]);
+  }, [tasks, canSeeAllTasks, currentUser?.uid, activeStatusTab, filterClient, filterUser, filterPriority, searchQuery, sortConfig]);
 
   const tabCounts = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
     let baseTasks = tasks.filter(task => {
+      if (task.type === 'delivery_stage') return false;
+      if (!canSeeAllTasks && task.assigneeId !== currentUser?.uid) return false;
       const clientMatch = filterClient ? task.clientId === filterClient : true;
       const userMatch = filterUser ? task.assigneeId === filterUser : true;
       const priorityMatch = filterPriority ? task.priority === filterPriority : true;
@@ -502,14 +444,16 @@ const EvoBoard = () => {
     const counts = { Total: baseTasks.length, Unassigned: 0, Assigned: 0, Done: 0, Missed: 0 };
 
     baseTasks.forEach(task => {
-      if (task.status === 'Done') counts.Done++;
-      if (task.status === 'Missed' || task.status === 'Late Submit') counts.Missed++;
-      if (!task.assigneeId && task.status !== 'Done') counts.Unassigned++;
-      if (task.assigneeId && task.status !== 'Done' && task.status !== 'Missed' && task.status !== 'Late Submit') counts.Assigned++;
+      const done = isDoneTask(task);
+      const late = !done && Boolean((task.dueDate && todayStr > task.dueDate) || task.status === 'Missed');
+      if (done) counts.Done++;
+      if (late) counts.Missed++;
+      if (!task.assigneeId && !done) counts.Unassigned++;
+      if (task.assigneeId && !done) counts.Assigned++;
     });
 
     return counts;
-  }, [tasks, filterClient, filterUser, filterPriority, searchQuery]);
+  }, [tasks, canSeeAllTasks, currentUser?.uid, filterClient, filterUser, filterPriority, searchQuery]);
 
   const paginatedTasks = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -803,37 +747,40 @@ const EvoBoard = () => {
 
   const handleSubmitWork = async () => {
     if (!activeTask) return;
-    let newStatus = 'Done';
-    if (activeTask.dueDate) {
-      const today = new Date().toISOString().split('T')[0];
-      if (today > activeTask.dueDate) {
-        newStatus = 'Late Submit';
-      }
-    }
+    const today = new Date().toISOString().split('T')[0];
+    const submittedLate = Boolean(activeTask.dueDate && today > activeTask.dueDate);
+    const cleanLink = normalizeWorkUrl(activeTask.workLink || activeTask.assigneeLink || '');
+    const cleanNotes = activeTask.submissionNotes || activeTask.assigneeNotes || '';
+    const now = Date.now();
     
     await updateDoc(doc(db, 'tasks', activeTask.id), { 
-      status: newStatus,
-      assigneeNotes: activeTask.assigneeNotes || '',
-      assigneeLink: activeTask.assigneeLink || '',
-      submittedAt: Date.now()
+      status: 'Done',
+      submittedLate,
+      workLink: cleanLink,
+      assigneeLink: cleanLink,
+      submissionNotes: cleanNotes,
+      assigneeNotes: cleanNotes,
+      completedAt: now,
+      submittedAt: now,
+      reopenReason: '',
     });
     
     sendNotification({
-      title: 'Task Submitted',
-      body: `${userData?.name || 'A user'} completed: ${getTaskDisplayTitle(activeTask)}`,
+      title: 'Work Submitted',
+      body: `${userData?.name || 'A teammate'} completed: ${getTaskDisplayTitle(activeTask)}`,
       module: 'evoboard',
       targetUid: 'admin', 
-      type: newStatus === 'Late Submit' ? 'warning' : 'success'
+      type: submittedLate ? 'warning' : 'success'
     });
     
     logActivity({
       action: 'SUBMIT_TASK',
       module: 'evoboard',
-      detail: `Submitted final work for task "${getTaskDisplayTitle(activeTask)}" (${newStatus})`,
+      detail: `Submitted work for "${getTaskDisplayTitle(activeTask)}"`,
       targetId: activeTask.id
     });
     
-    setActiveTask({...activeTask, status: newStatus});
+    setActiveTask({...activeTask, status: 'Done', workLink: cleanLink, assigneeLink: cleanLink, submissionNotes: cleanNotes, assigneeNotes: cleanNotes, reopenReason: ''});
   };
 
   const sendReminder = (taskOrUid) => {
@@ -883,56 +830,100 @@ const EvoBoard = () => {
   if (isMobile && activeEngineTab === 'Tasks') {
     const openDetail = (task) => {
       setMobileDetail(task);
-      setMobileNotes(task.assigneeNotes || '');
-      setMobileLink(task.assigneeLink || '');
+      setMobileNotes(task.submissionNotes || task.assigneeNotes || '');
+      setMobileLink(task.workLink || task.assigneeLink || '');
+      setRedoReason('');
       window.history.pushState({ modal: 'mobileDetail' }, '', window.location.hash || window.location.pathname);
     };
 
     const handleMobileSubmit = async () => {
       if (!mobileDetail) return;
-      let newStatus = 'Done';
-      if (mobileDetail.dueDate) {
-        const today = new Date().toISOString().split('T')[0];
-        if (today > mobileDetail.dueDate) newStatus = 'Late Submit';
-      }
+      const today = new Date().toISOString().split('T')[0];
+      const submittedLate = Boolean(mobileDetail.dueDate && today > mobileDetail.dueDate);
+      const cleanLink = normalizeWorkUrl(mobileLink);
+      const now = Date.now();
       await updateDoc(doc(db, 'tasks', mobileDetail.id), {
-        status: newStatus, assigneeNotes: mobileNotes, assigneeLink: mobileLink, submittedAt: Date.now()
+        status: 'Done',
+        submittedLate,
+        workLink: cleanLink,
+        assigneeLink: cleanLink,
+        submissionNotes: mobileNotes,
+        assigneeNotes: mobileNotes,
+        completedAt: now,
+        submittedAt: now,
+        reopenReason: '',
       });
       
       sendNotification({
-        title: 'Task Submitted',
-        body: `${userData?.name || 'A user'} completed: ${getTaskDisplayTitle(mobileDetail)}`,
+        title: 'Work Submitted',
+        body: `${userData?.name || 'A teammate'} completed: ${getTaskDisplayTitle(mobileDetail)}`,
         module: 'evoboard',
         targetUid: 'admin', 
-        type: newStatus === 'Late Submit' ? 'warning' : 'success'
+        type: submittedLate ? 'warning' : 'success'
       });
       
       logActivity({ action: 'SUBMIT_TASK', module: 'evoboard', detail: `Submitted: ${getTaskDisplayTitle(mobileDetail)}` });
+      showMobileToast('Work submitted & marked Done!');
+      setMobileDetail(null);
+    };
+
+    const handleReturnForRedo = async () => {
+      if (!mobileDetail) return;
+      const reason = redoReason.trim() || 'Please check instructions and update work';
+      await updateDoc(doc(db, 'tasks', mobileDetail.id), {
+        status: 'Pending',
+        reopenReason: reason,
+        reopenedAt: Date.now(),
+        reopenedBy: userData?.name || 'Admin',
+      });
+      if (mobileDetail.assigneeId) {
+        sendNotification({
+          title: 'Work Returned for Redo',
+          body: `"${getTaskDisplayTitle(mobileDetail)}" needs redo: ${reason}`,
+          module: 'myday',
+          targetUid: mobileDetail.assigneeId,
+          type: 'warning',
+        });
+      }
+      logActivity({ action: 'REOPEN_TASK', module: 'evoboard', detail: `Returned "${getTaskDisplayTitle(mobileDetail)}" for redo: ${reason}` });
+      showMobileToast('Sent back to teammate\'s My Day!');
+      setRedoReason('');
+      setMobileDetail(null);
+    };
+
+    const handleDeleteSingleTask = async () => {
+      if (!mobileDetail) return;
+      if (!(await confirm(`Delete "${getTaskDisplayTitle(mobileDetail)}"?`))) return;
+      await deleteDoc(doc(db, 'tasks', mobileDetail.id));
+      logActivity({ action: 'DELETE_TASK', module: 'evoboard', detail: `Deleted task: ${getTaskDisplayTitle(mobileDetail)}` });
+      showMobileToast('Task deleted');
       setMobileDetail(null);
     };
 
     const tabs = [
-      { key:'Assigned',   label:'Active',     count: tabCounts.Assigned },
-      { key:'Monthly',    label:'Monthly',    count: 0 },
-      { key:'Unassigned', label:'Unassigned', count: tabCounts.Unassigned },
-      { key:'Done',       label:'Done',       count: tabCounts.Done },
-      { key:'Missed',     label:'Missed',     count: tabCounts.Missed },
-      { key:'Total',      label:'All',        count: tabCounts.Total },
+      { key:'Assigned',   label:'Active',       count: tabCounts.Assigned },
+      { key:'Monthly',    label:'Step-by-Step', count: monthlyActiveCount },
+      ...(canSeeAllTasks ? [{ key:'Unassigned', label:'Unassigned', count: tabCounts.Unassigned }] : []),
+      { key:'Missed',     label:'Late',         count: tabCounts.Missed },
+      { key:'Done',       label:'Done',         count: tabCounts.Done },
+      { key:'Total',      label:'All',          count: tabCounts.Total },
     ];
 
-    const pillClass = (s) => s==='Done'?'mob-pill--green':s==='Missed'||s==='Late Submit'?'mob-pill--red':s==='In Progress'?'mob-pill--blue':'mob-pill--orange';
+    const pillClass = (s) => (s==='Done'||s==='Completed'||s==='Late Submit')?'mob-pill--green':s==='Missed'?'mob-pill--red':s==='In Progress'?'mob-pill--blue':'mob-pill--orange';
     const prioClass = (p) => p==='High'?'mob-pill--red':p==='Medium'?'mob-pill--orange':'mob-pill--green';
 
     const activeFilterCount = [filterClient, filterUser, filterPriority].filter(Boolean).length;
     const handleQuickComplete = async (e, task) => {
       e.stopPropagation();
-      const nextStatus = task.status === 'Done' ? 'Pending' : 'Done';
+      const currentlyDone = isDoneTask(task);
+      const nextStatus = currentlyDone ? 'Pending' : 'Done';
+      const now = Date.now();
       await updateDoc(doc(db, 'tasks', task.id), {
         status: nextStatus,
-        ...(nextStatus === 'Done' ? { submittedAt: Date.now() } : {})
+        ...(nextStatus === 'Done' ? { submittedAt: now, completedAt: now, reopenReason: '' } : {})
       });
       if (window.navigator?.vibrate) window.navigator.vibrate(25);
-      showMobileToast(nextStatus === 'Done' ? 'Task marked Done' : 'Task reopened');
+      showMobileToast(nextStatus === 'Done' ? 'Marked Done' : 'Reopened task');
     };
 
     const totalTracked = tabCounts.Assigned + tabCounts.Done + tabCounts.Missed;
@@ -1173,8 +1164,10 @@ const EvoBoard = () => {
                 {paginatedTasks.map((task) => {
                   const assignee = getAssignee(task);
                   const title    = getTaskDisplayTitle(task);
-                  const isDone   = task.status === 'Done';
-                  const isMissed = task.status === 'Missed' || task.status === 'Late Submit';
+                  const isDone   = isDoneTask(task);
+                  const submittedLink = getTaskLink(task);
+                  const todayStr = new Date().toISOString().split('T')[0];
+                  const isMissed = !isDone && Boolean((task.dueDate && todayStr > task.dueDate) || task.status === 'Missed');
                   const urgency  = getDueUrgency(task.dueDate, isDone);
                   const checklistTotal = Array.isArray(task.checklist) ? task.checklist.length : 0;
                   const checklistDone = checklistTotal > 0 ? task.checklist.filter(c => c.isDone).length : 0;
@@ -1264,18 +1257,33 @@ const EvoBoard = () => {
                         {checklistTotal > 0 && (
                           <span className="eb-tag eb-tag--checklist">✓ {checklistDone}/{checklistTotal}</span>
                         )}
+                        {task.reopenReason && !isDone && (
+                          <span className="eb-tag" style={{ background: '#FFFBEB', color: '#B45309', fontWeight: 700 }}>
+                            ↺ Redo Requested
+                          </span>
+                        )}
                       </div>
 
                       <div className="eb-task-card__actions">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          {!isDone && isAdmin && task.assigneeId && task.assigneeId !== currentUser?.uid && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {submittedLink && (
+                            <button
+                              type="button"
+                              className="eb-act-btn"
+                              onClick={(e) => { e.stopPropagation(); openWorkLink(submittedLink); }}
+                              style={{ background: '#EFF6FF', color: '#0066CC', border: '1px solid #BFDBFE', fontWeight: 700 }}
+                            >
+                              <ExternalLink size={11} /> Work Link
+                            </button>
+                          )}
+                          {!isDone && canSeeAllTasks && task.assigneeId && task.assigneeId !== currentUser?.uid && (
                             <button type="button" className="eb-act-btn eb-act-btn--remind" onClick={(e) => { e.stopPropagation(); sendReminder(task); }}>
                               <Bell size={11} /> Remind
                             </button>
                           )}
                           {!isDone && (
-                            <button type="button" className="eb-act-btn eb-act-btn--done" onClick={(e) => handleQuickComplete(e, task)}>
-                              <CheckCircle size={11} /> Done
+                            <button type="button" className="eb-act-btn eb-act-btn--done" onClick={(e) => { e.stopPropagation(); openDetail(task); }}>
+                              <CheckCircle size={11} /> Submit
                             </button>
                           )}
                           <button type="button" className="eb-act-btn" onClick={(e) => { e.stopPropagation(); setAuditTask(task); }}>
@@ -1283,7 +1291,7 @@ const EvoBoard = () => {
                           </button>
                         </div>
                         <span style={{ fontSize: 11.5, fontWeight: 600, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                          Details <ChevronRight size={13} />
+                          Open <ChevronRight size={13} />
                         </span>
                       </div>
                     </div>
@@ -1421,11 +1429,38 @@ const EvoBoard = () => {
           </>, document.body
         )}
 
+        {/* ── Floating "+ Give Work" Thumb Button ─────────── */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))}
+          style={{
+            position: 'fixed',
+            right: '14px',
+            bottom: 'calc(76px + env(safe-area-inset-bottom))',
+            height: '44px',
+            padding: '0 16px',
+            borderRadius: '999px',
+            border: 'none',
+            background: 'linear-gradient(135deg, #0066CC, #0052A3)',
+            color: '#FFFFFF',
+            fontSize: '13.5px',
+            fontWeight: 800,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            boxShadow: '0 8px 22px rgba(0,102,204,0.34)',
+            zIndex: 850,
+            cursor: 'pointer',
+          }}
+        >
+          <Plus size={17} /> Give Work
+        </button>
+
         {/* ── Task Detail Bottom Sheet ────────────── */}
         {mobileDetail && createPortal(
           <>
-            <div className="mob-overlay" onClick={() => setMobileDetail(null)} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 999}} />
-            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', zIndex: 1000}}>
+            <div className="mob-overlay" onClick={() => setMobileDetail(null)} style={{position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', zIndex: 10064}} />
+            <div className="mob-sheet" style={{position: 'fixed', bottom: 0, left: 0, width: '100%', maxHeight: '86dvh', zIndex: 10065}}>
               <div className="mob-sheet__nav">
                 <button className="mob-sheet__cancel" onClick={() => setMobileDetail(null)}>Cancel</button>
                 <span className="mob-sheet__title">Task Detail</span>
@@ -1590,40 +1625,103 @@ const EvoBoard = () => {
                   </>
                 )}
 
-                {/* Notes + Link for active assignee */}
-                {mobileDetail.status !== 'Done' && mobileDetail.status !== 'Missed' && (
+                {/* Submitted Drive / Work Link (1-tap open, zero copy-paste needed!) */}
+                {getTaskLink(mobileDetail) && (
+                  <div style={{ padding: '14px 16px 0' }}>
+                    <button
+                      type="button"
+                      onClick={() => openWorkLink(getTaskLink(mobileDetail))}
+                      style={{ width: '100%', padding: '12px 14px', borderRadius: 12, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 13.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Link2 size={15} /> Open Submitted Drive / Work Link</span>
+                      <ExternalLink size={15} />
+                    </button>
+                  </div>
+                )}
+
+                {getTaskSubmittedNotes(mobileDetail) && isDoneTask(mobileDetail) && (
                   <>
-                    <p className="mob-sec-hdr">Completion Notes</p>
-                    <div className="mob-form-group">
-                      <textarea className="mob-form-textarea" placeholder="Add notes about your work…"
-                        value={mobileNotes} onChange={e => setMobileNotes(e.target.value)} />
-                    </div>
-                    <p className="mob-sec-hdr">Work Link (optional)</p>
-                    <div className="mob-form-group" style={{ marginBottom:0 }}>
-                      <div className="mob-form-row" style={{ padding:'12px 16px' }}>
-                        <input className="mob-form-input" type="url" placeholder="https://…"
-                          value={mobileLink} onChange={e => setMobileLink(e.target.value)}
-                          style={{ border:'none', outline:'none', background:'transparent', fontSize:17, flex:1 }} />
+                    <p className="mob-sec-hdr">Submitted Notes</p>
+                    <div className="mob-group" style={{ marginBottom: 0 }}>
+                      <div style={{ padding: '12px 16px', fontSize: 14.5, lineHeight: 1.5, color: '#0F172A' }}>
+                        {getTaskSubmittedNotes(mobileDetail)}
                       </div>
                     </div>
                   </>
                 )}
 
-                {/* Admin Assign */}
-                {isAdmin && mobileDetail.status !== 'Done' && (
+                {/* Returned for Redo Warning */}
+                {mobileDetail.reopenReason && !isDoneTask(mobileDetail) && (
+                  <div style={{ margin: '12px 16px 0', padding: '10px 12px', borderRadius: 12, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#B45309', fontSize: 13, fontWeight: 700 }}>
+                    ↺ Returned for Redo: {mobileDetail.reopenReason}
+                  </div>
+                )}
+
+                {/* Notes + Drive Link for submitting work (always works even when overdue!) */}
+                {!isDoneTask(mobileDetail) && (
                   <>
-                    <p className="mob-sec-hdr">Assign To</p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px 6px' }}>
+                      <p className="mob-sec-hdr" style={{ padding: 0, margin: 0 }}>Google Drive / Work Link</p>
+                      <button
+                        type="button"
+                        onClick={() => openWorkLink('https://drive.google.com')}
+                        style={{ background: '#EFF6FF', color: '#0066CC', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
+                      >
+                        <ExternalLink size={12} /> Open Drive
+                      </button>
+                    </div>
+                    <div className="mob-form-group" style={{ marginBottom: 6 }}>
+                      <div className="mob-form-row" style={{ padding:'11px 14px' }}>
+                        <input className="mob-form-input" type="url" placeholder="Paste Google Drive or deliverable link…"
+                          value={mobileLink} onChange={e => setMobileLink(e.target.value)}
+                          style={{ border:'none', outline:'none', background:'transparent', fontSize:15, flex:1 }} />
+                      </div>
+                    </div>
+                    {mobileLink.trim() && (
+                      <div style={{ padding: '0 16px 6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => openWorkLink(mobileLink)}
+                          style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={13} /> Test Click Link</span>
+                          <ExternalLink size={13} />
+                        </button>
+                      </div>
+                    )}
+                    <p className="mob-sec-hdr">Completion Notes</p>
+                    <div className="mob-form-group" style={{ padding: '8px' }}>
+                      <AutoGrowTextarea
+                        minHeight={64}
+                        maxHeight={160}
+                        placeholder="Add short note about your completed work…"
+                        value={mobileNotes}
+                        onChange={e => setMobileNotes(e.target.value)}
+                        style={{ border: 'none', padding: '6px 8px', fontSize: '14.5px' }}
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* Admin Assign / Reassign */}
+                {canSeeAllTasks && (
+                  <>
+                    <p className="mob-sec-hdr">Assigned Teammate</p>
                     <div className="mob-form-group" style={{ marginBottom:0 }}>
                       <div className="mob-form-row">
                         <span className="mob-form-label">Team Member</span>
                         <select className="mob-form-select"
                           value={mobileDetail.assigneeId || ''}
                           onChange={async e => {
-                            if (!e.target.value) return;
-                            await updateDoc(doc(db, 'tasks', mobileDetail.id), { assigneeId: e.target.value, status:'Pending' });
-                            setMobileDetail(null);
+                            const val = e.target.value;
+                            await updateDoc(doc(db, 'tasks', mobileDetail.id), {
+                              assigneeId: val || null,
+                              status: isDoneTask(mobileDetail) ? mobileDetail.status : (val ? 'Pending' : 'To Do'),
+                            });
+                            setMobileDetail({ ...mobileDetail, assigneeId: val || null });
+                            showMobileToast('Assignee updated');
                           }}>
-                          <option value="">— Select —</option>
+                          <option value="">— Unassigned —</option>
                           {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                       </div>
@@ -1631,33 +1729,46 @@ const EvoBoard = () => {
                   </>
                 )}
 
-                {/* Admin Reminder */}
-                {isAdmin && mobileDetail.status !== 'Done' && (
+                {/* Admin Return for Redo + Remind + Delete */}
+                {canSeeAllTasks && (
                   <>
-                    <p className="mob-sec-hdr" style={{ paddingTop: 16 }}>Actions</p>
-                    <div className="mob-form-group" style={{ marginBottom:0, overflow: 'hidden' }}>
-                      <button className="mob-btn" style={{ background: '#f3e5f5', color: '#7b1fa2', borderRadius: '0' }} onClick={() => {
-                        if (!mobileDetail.assigneeId) {
-                           showMobileToast('Assign a team member first');
-                           return;
-                        }
-                        if (mobileDetail.assigneeId === currentUser?.uid) {
-                           showMobileToast('You are assigned to this task');
-                           return;
-                        }
-                         sendNotification({
-                           title: 'Task Reminder',
-                           body: `Reminder for task: ${getTaskDisplayTitle(mobileDetail)}`,
-                           module: 'evoboard',
-                           targetUid: mobileDetail.assigneeId,
-                           type: 'reminder',
-                           reminderFor: mobileDetail.id
-                         });
-                         showMobileToast('Reminder sent!');
-                         setMobileDetail(null);
-                      }}>
-                        <Clock size={20} /> Send Reminder
-                      </button>
+                    <p className="mob-sec-hdr" style={{ paddingTop: 14 }}>Return for Redo / Admin Actions</p>
+                    <div style={{ margin: '0 16px', background: '#FFFFFF', borderRadius: 14, padding: 12, border: '1px solid rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <AutoGrowTextarea
+                        minHeight={44}
+                        maxHeight={110}
+                        value={redoReason}
+                        onChange={(e) => setRedoReason(e.target.value)}
+                        placeholder="Need revision or client change? Write reason to return for redo..."
+                        style={{ fontSize: '13px', padding: '8px 10px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC' }}
+                      />
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={handleReturnForRedo}
+                          style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: 'none', background: '#FFFBEB', color: '#B45309', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}
+                        >
+                          <RotateCcw size={14} /> Return for Redo
+                        </button>
+                        {!isDoneTask(mobileDetail) && mobileDetail.assigneeId && mobileDetail.assigneeId !== currentUser?.uid && (
+                          <button
+                            type="button"
+                            onClick={() => { sendReminder(mobileDetail); setMobileDetail(null); }}
+                            style={{ padding: '10px 12px', borderRadius: 10, border: 'none', background: '#F3E5F5', color: '#7B1FA2', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
+                          >
+                            <Bell size={14} /> Remind
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={handleDeleteSingleTask}
+                            style={{ padding: '10px 12px', borderRadius: 10, border: 'none', background: '#FEF2F2', color: '#DC2626', fontSize: 12.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </>
                 )}
@@ -1666,10 +1777,10 @@ const EvoBoard = () => {
               </div>
 
               {/* Sheet Footer */}
-              <div className="mob-sheet__footer" style={{ position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E3E8', zIndex: 10 }}>
-                {mobileDetail.status !== 'Done' && mobileDetail.status !== 'Missed' && mobileDetail.assigneeId === currentUser?.uid ? (
+              <div className="mob-sheet__footer" style={{ position: 'sticky', bottom: 0, background: '#fff', borderTop: '1px solid #E3E3E8', zIndex: 10, paddingBottom: 'calc(14px + env(safe-area-inset-bottom))' }}>
+                {!isDoneTask(mobileDetail) && (mobileDetail.assigneeId === currentUser?.uid || canSeeAllTasks) ? (
                   <button className="mob-btn mob-btn--green" onClick={handleMobileSubmit}>
-                    <CheckCircle size={20} /> Submit Task
+                    <CheckCircle size={20} /> Submit Work &amp; Mark Done
                   </button>
                 ) : (
                   <button className="mob-btn mob-btn--ghost" onClick={() => setMobileDetail(null)}>
@@ -1822,7 +1933,7 @@ const EvoBoard = () => {
                 <button onClick={() => setActiveEngineTab('Team Status')} style={{ background: activeEngineTab === 'Team Status' ? 'white' : 'transparent', color: activeEngineTab === 'Team Status' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Team Status' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><UsersIcon size={16}/> Team Status</button>
                 <button onClick={() => setActiveEngineTab('Client Services')} style={{ background: activeEngineTab === 'Client Services' ? 'white' : 'transparent', color: activeEngineTab === 'Client Services' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Client Services' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><Briefcase size={16}/> Services</button>
              </div>
-             <button onClick={() => { setNewTaskForm({ taskName: '', assigneeId: '', priority: '', dueDate: '', clientId: '' }); setIsCreateTaskModalOpen(true); }} style={{ background: 'var(--color-ocean-blue)', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 15px rgba(0,102,204,0.3)', transition: 'transform 0.1s' }} onMouseDown={e=>e.currentTarget.style.transform='scale(0.95)'} onMouseUp={e=>e.currentTarget.style.transform='scale(1)'}><Plus size={18}/> Create Task</button>
+             <button onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))} style={{ background: 'var(--color-ocean-blue)', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 15px rgba(0,102,204,0.3)', transition: 'transform 0.1s' }} onMouseDown={e=>e.currentTarget.style.transform='scale(0.95)'} onMouseUp={e=>e.currentTarget.style.transform='scale(1)'}><Plus size={18}/> Give Work</button>
           </div>
         </div>
       )}

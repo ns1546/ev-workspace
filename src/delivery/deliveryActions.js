@@ -209,6 +209,7 @@ export async function createAddOnDeliverable({
   title,
   serviceName,
   templateId,
+  customStages = null,
   cycle,
   publishDate,
   isAddOn = true,
@@ -216,27 +217,30 @@ export async function createAddOnDeliverable({
   offConfig,
   createdBy = null,
 }) {
+  const safeClient = client && client.id ? client : { id: 'internal', name: 'Internal / Office' };
   const cfg = offConfig || (await loadDeliveryConfig());
   const tpl = getTemplateById(templateId || inferTemplateId(serviceName || title));
   const pubDate = publishDate || toDateStr(new Date());
-  const stages = backScheduleStages(pubDate, tpl.stages, cfg, stageOwners);
+  const stageDefs = Array.isArray(customStages) && customStages.length > 0 ? customStages : tpl.stages;
+  const stages = backScheduleStages(pubDate, stageDefs, cfg, stageOwners);
   const now = Date.now();
-  const id = `addon_${client.id.slice(0, 12)}_${cycle}_${now}`;
+  const useCycle = cycle || pubDate.slice(0, 7);
+  const id = `addon_${safeClient.id.slice(0, 12)}_${useCycle}_${now}`;
 
   const docData = {
     id,
-    clientId: client.id,
-    clientName: client.name || 'Client',
+    clientId: safeClient.id === 'internal' ? null : safeClient.id,
+    clientName: safeClient.name || 'Internal / Office',
     serviceId: 'addon',
     serviceName: serviceName || title || 'Extra Service',
     templateId: tpl.id,
-    cycle,
+    cycle: useCycle,
     seq: 1,
     title: title || serviceName || 'Extra Deliverable',
     isAddOn: Boolean(isAddOn),
     cadence: 'one_time',
     publishDate: pubDate,
-    status: 'planned',
+    status: stages[0]?.ownerId ? 'in_progress' : 'planned',
     currentStage: stages[0]?.key || null,
     stages,
     risk: 'on_track',

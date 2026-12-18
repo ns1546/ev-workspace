@@ -44,17 +44,19 @@ const GlobalCommandPalette = () => {
         setIsOpen(true);
       }
       
-      // 'C' for Quick Create
+      // 'C' for Quick Create -> open unified Give Work sheet
       if (e.key.toLowerCase() === 'c' && !isOpen && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
-        setMode('create');
-        setQuery('');
-        setIsOpen(true);
+        window.dispatchEvent(new CustomEvent('open-give-work'));
       }
     };
     
     const handleOpenPalette = (e) => {
-        setMode(e?.detail?.mode === 'create' ? 'create' : 'search');
+        if (e?.detail?.mode === 'create') {
+          window.dispatchEvent(new CustomEvent('open-give-work'));
+          return;
+        }
+        setMode('search');
         setQuery('');
         setIsOpen(true);
     };
@@ -131,9 +133,9 @@ const GlobalCommandPalette = () => {
 
   const handleSelect = (action) => {
     if (action.action === 'quick_create') {
-      setMode('create');
+      setIsOpen(false);
       setQuery('');
-      setSelectedIndex(0);
+      window.dispatchEvent(new CustomEvent('open-give-work'));
       return;
     }
     window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: action.action } }));
