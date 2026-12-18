@@ -126,12 +126,13 @@ export function shiftWorkingDays(dateStr, deltaWorkingDays, offConfig = DEFAULT_
 export function backScheduleStages(publishDate, templateStages = [], offConfig = DEFAULT_OFF_CONFIG, stageOwners = {}) {
   if (!Array.isArray(templateStages) || templateStages.length === 0) return [];
   const result = new Array(templateStages.length);
-  let cursorDate = publishDate;
+  const hasDate = Boolean(publishDate);
+  let cursorDate = publishDate || '';
 
   for (let i = templateStages.length - 1; i >= 0; i--) {
     const st = templateStages[i];
     const isLast = i === templateStages.length - 1;
-    if (!isLast) {
+    if (hasDate && !isLast) {
       const nextDuration = Math.max(1, Math.ceil(Number(templateStages[i + 1].durationDays) || 1));
       cursorDate = shiftWorkingDays(cursorDate, -nextDuration, offConfig);
     }
@@ -142,7 +143,7 @@ export function backScheduleStages(publishDate, templateStages = [], offConfig =
       durationDays: Number(st.durationDays) || 1,
       needsVerify: Boolean(st.needsVerify),
       ownerId: (stageOwners && stageOwners[st.key]) || st.defaultOwnerId || st.ownerId || null,
-      dueDate: cursorDate,
+      dueDate: hasDate ? cursorDate : '',
       status: i === 0 ? 'active' : 'pending', // pending | active | pending_verify | done | skipped
       doneAt: null,
       workLink: '',
@@ -179,6 +180,7 @@ export function buildCycleDeliverables({
   cycle,
   offConfig = DEFAULT_OFF_CONFIG,
   customTemplates = [],
+  flexibleDates = false,
 }) {
   if (!client?.id || !service?.id) return [];
   const qty = Math.max(0, parseInt(service.quantity, 10) || 0);
@@ -211,7 +213,9 @@ export function buildCycleDeliverables({
         }))
       : resolvedTemplate.stages;
 
-  const publishDates = schedulePublishDates(cycle, qty, offConfig);
+  const publishDates = flexibleDates
+    ? Array.from({ length: qty }, () => '')
+    : schedulePublishDates(cycle, qty, offConfig);
   const stageOwners = service.stageOwners || {};
 
   return publishDates.map((pubDate, idx) => {

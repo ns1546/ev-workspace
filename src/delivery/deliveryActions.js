@@ -170,6 +170,7 @@ export async function generateMonthlyCycle(cycle, { offConfig, existingIdsSet } 
         service,
         cycle,
         offConfig: cfg,
+        flexibleDates: true,
       });
 
       let anyNewForService = false;
@@ -377,13 +378,90 @@ export async function reassignDeliverableStage(deliverable, stageKey, newOwnerId
   if (sendNotification && newOwnerId && stageObj) {
     sendNotification({
       title: `Assigned: ${deliverable.clientName}`,
-      body: `You are now assigned "${stageObj.label}" for ${deliverable.title} (due ${stageObj.dueDate}).`,
-      module: 'delivery',
+      body: `You are now assigned "${stageObj.label}" for ${deliverable.title}${stageObj.dueDate ? ` (due ${stageObj.dueDate})` : ''}.`,
+      module: 'myday',
       targetUid: newOwnerId,
       type: 'info',
     });
   }
   return updated;
+}
+
+/**
+ * Update or clear a specific stage's due date (Admin sets dates per stage, never forced!).
+ */
+export async function updateStageDueDate(deliverable, stageKey, newDueDate) {
+  const cleanDate = String(newDueDate || '').trim();
+  const stages = (deliverable.stages || []).map((st) =>
+    st.key === stageKey ? { ...st, dueDate: cleanDate } : st
+  );
+  const isLastStage = stages.length > 0 && stages[stages.length - 1].key === stageKey;
+  const updated = {
+    ...deliverable,
+    stages,
+    publishDate: isLastStage ? cleanDate : deliverable.publishDate || '',
+    updatedAt: Date.now(),
+  };
+  updated.risk = computeRisk(updated, new Date());
+  await updateDoc(doc(db, 'deliverables', deliverable.id), {
+    stages,
+    publishDate: updated.publishDate,
+    risk: updated.risk,
+    updatedAt: updated.updatedAt,
+  });
+  await syncActiveStageTask(updated);
+  return updated;
+}
+
+/**
+ * 1-Tap Bulk Assign: assign a teammate to the current active stage of ALL unassigned items
+ * matching a client + service (e.g. assign all 7 Graphics for Royal Shining to Maidul in 1 tap!).
+ */
+export async function bulkAssignServiceDeliverables({
+  deliverables = [],
+  clientId,
+  serviceName,
+  newOwnerId,
+  sendNotification,
+}) {
+  if (!newOwnerId || !Array.isArray(deliverables)) return 0;
+  const targetSvc = String(serviceName || '').trim().toLowerCase();
+  const matches = deliverables.filter((d) => {
+    if (d.status === 'published' || d.status === 'skipped') return false;
+    if (clientId && d.clientId !== clientId) return false;
+    if (targetSvc && String(d.serviceName || '').trim().toLowerCase() !== targetSvc) return false;
+    const activeSt = (d.stages || []).find((s) => s.key === d.currentStage);
+    return activeSt && !activeSt.ownerId;
+  });
+
+  if (matches.length === 0) return 0;
+  const now = Date.now();
+  const batch = writeBatch(db);
+  const updatedDocs = [];
+
+  matches.forEach((d) => {
+    const stages = (d.stages || []).map((st) =>
+      st.key === d.currentStage ? { ...st, ownerId: newOwnerId } : st
+    );
+    batch.update(doc(db, 'deliverables', d.id), { stages, updatedAt: now });
+    updatedDocs.push({ ...d, stages, updatedAt: now });
+  });
+  await batch.commit();
+
+  for (const ud of updatedDocs) {
+    await syncActiveStageTask(ud);
+  }
+
+  if (sendNotification) {
+    sendNotification({
+      title: `Assigned ${matches.length} Items`,
+      body: `You were assigned ${matches.length} × ${serviceName || 'Deliverables'} (${matches[0]?.clientName || 'Client'}).`,
+      module: 'myday',
+      targetUid: newOwnerId,
+      type: 'info',
+    });
+  }
+  return matches.length;
 }
 
 /**

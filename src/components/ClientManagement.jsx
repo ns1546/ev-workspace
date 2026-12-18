@@ -672,13 +672,12 @@ const ClientManagement = () => {
             </div>
           </div>
 
-          {/* Client Detail 4-Tab Switcher: Services | Monthly | All Tasks | Roadmap */}
+          {/* Client Detail 3-Tab Switcher: Services | Work | Roadmap */}
           <div style={{ padding: '8px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}>
             <div className="evo-seg-bar" style={{ margin: 0 }}>
               {[
                 { key: 'overview', label: 'Services' },
-                { key: 'monthly', label: 'Monthly' },
-                { key: 'tasks', label: 'All Tasks' },
+                { key: 'tasks', label: 'Work' },
                 { key: 'roadmap', label: 'Roadmap' },
               ].map((t) => (
                 <button
@@ -686,7 +685,7 @@ const ClientManagement = () => {
                   type="button"
                   className={`evo-seg-btn ${clientDetailTab === t.key ? 'active' : ''}`}
                   onClick={() => setClientDetailTab(t.key)}
-                  style={{ fontSize: '12px', padding: '7px 4px' }}
+                  style={{ fontSize: '12.5px', padding: '7px 4px' }}
                 >
                   {t.label}
                 </button>
@@ -694,11 +693,7 @@ const ClientManagement = () => {
             </div>
           </div>
 
-          {clientDetailTab === 'monthly' ? (
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
-              <DeliveryHub embedded initialTab="today" lockedClientId={activeClient.id} />
-            </div>
-          ) : clientDetailTab === 'tasks' ? (
+          {clientDetailTab === 'tasks' ? (
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
               <ClientAllTasksPanel client={activeClient} users={teamUsers} />
             </div>
@@ -901,39 +896,6 @@ const ClientManagement = () => {
               </div>
             )}
 
-            {/* Workflows */}
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'16px 16px 4px' }}>
-              <p className="mob-sec-hdr" style={{ padding:0, margin:0 }}>Workflows ({clientWorkflows.length})</p>
-              <button onClick={() => { setWorkflowForms([{taskName:''}]); setEditingWorkflowId(null); setIsWorkflowModalOpen(true); }}
-                style={{ background:'none', border:'none', color:'#007AFF', fontSize:15, fontWeight:500, cursor:'pointer' }}>+ Add</button>
-            </div>
-            {clientWorkflows.length > 0 && (
-              <>
-                <div style={{ padding:'0 16px 8px' }}>
-                  <div style={{ height:6, background:'#E5E5EA', borderRadius:3, overflow:'hidden' }}>
-                    <div style={{ width:`${progressPercent}%`, height:'100%', background:'#34C759', transition:'width 0.4s' }} />
-                  </div>
-                  <div style={{ fontSize:12, color:'#8E8E93', marginTop:4 }}>{completedWorkflows}/{clientWorkflows.length} done</div>
-                </div>
-                <div className="mob-group">
-                  {clientWorkflows.map(task => (
-                    <div key={task.id} className="mob-task-row" style={{ cursor:'default' }}>
-                      <div onClick={() => updateDoc(doc(db, `clients/${activeClient.id}/workflows`, task.id), {isDone:!task.isDone})}
-                        style={{ width:22, height:22, borderRadius:6, border:`2px solid ${task.isDone?'#34C759':'#C7C7CC'}`, background:task.isDone?'#34C759':'transparent', display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', flexShrink:0 }}>
-                        {task.isDone && <Check size={13} color="white" />}
-                      </div>
-                      <div className="mob-task-row__body">
-                        <div className={`mob-task-row__name${task.isDone?' done':''}`}>{task.taskName}</div>
-                      </div>
-                      <div style={{ display:'flex', alignItems:'center', gap: 12, flexShrink: 0 }}>
-                        <Edit size={14} style={{ cursor:'pointer', color:'#007AFF' }} onClick={() => { setWorkflowForms([{taskName:task.taskName}]); setEditingWorkflowId(task.id); setIsWorkflowModalOpen(true); }} />
-                        <Trash2 size={14} style={{ cursor:'pointer', color:'#FF3B30' }} onClick={() => deleteDoc(doc(db, `clients/${activeClient.id}/workflows`, task.id))} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
             <div className="mob-spacer-lg" />
           </div>
 

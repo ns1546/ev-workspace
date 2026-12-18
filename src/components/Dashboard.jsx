@@ -119,22 +119,24 @@ const Dashboard = () => {
               userName={firstName}
             />
 
-            {/* Fast Workspace Strip */}
+            {/* Fast Workspace Strip (4 Clear Real-Life Shortcuts) */}
             <div className="mob-fast-strip" style={{ marginBottom: 14 }}>
               <button className="mob-fast-chip mob-fast-chip--primary" onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))}>
                 <Zap size={14} /> + Give Work
               </button>
-              <button className="mob-fast-chip mob-fast-chip--orange" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'alarms' } }))}>
-                <Clock size={14} /> Work Alarms
+              <button className="mob-fast-chip" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'myday' } }))}>
+                <Target size={14} color="#0066CC" /> My Day
               </button>
-              <button className="mob-fast-chip" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'instant' } }))}>
-                <Zap size={14} color="#FF6820" /> Instant Timer
+              {isAdmin && (
+                <button className="mob-fast-chip" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'clients' } }))}>
+                  <Building2 size={14} color="#7C3AED" /> Clients
+                </button>
+              )}
+              <button className="mob-fast-chip mob-fast-chip--orange" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'alarms' } }))}>
+                <Clock size={14} /> Alarms
               </button>
               <button className="mob-fast-chip" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'notifications' } }))}>
                 <Activity size={14} color="#0066CC" /> Alerts{unreadCount > 0 ? ` (${unreadCount})` : ''}
-              </button>
-              <button className="mob-fast-chip" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'calendar' } }))}>
-                <Target size={14} color="#34C759" /> Calendar
               </button>
             </div>
 

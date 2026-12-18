@@ -25,18 +25,21 @@ import { db } from '../firebase';
 import { formatCycleLabel, getNextCycle, getPrevCycle, toDateStr } from './engine';
 import { normalizeWorkUrl, openWorkLink } from './templates';
 import {
+  bulkAssignServiceDeliverables,
   deleteDeliverable,
   performStageAction,
   reassignDeliverableStage,
   renameDeliverable,
   rewindDeliverableToStage,
+  updateStageDueDate,
 } from './deliveryActions';
 import DelayReportSheet from './DelayReportSheet';
 import AutoGrowTextarea from '../components/AutoGrowTextarea';
 import MobileExpandableText from '../components/MobileExpandableText';
 
-function getDuePill(dueDate, isDone, todayStr) {
+function getDuePill(dueDate, isDone, todayStr, isUnassigned = false) {
   if (isDone) return { label: 'Done', color: '#059669', bg: '#ECFDF5' };
+  if (isUnassigned) return { label: 'Not Assigned', color: '#B45309', bg: '#FFFBEB' };
   if (!dueDate) return { label: 'Flexible', color: '#64748B', bg: '#F1F5F9' };
   const diff = Math.round(
     (new Date(`${dueDate}T12:00:00`).getTime() - new Date(`${todayStr}T12:00:00`).getTime()) / 86400000
@@ -179,8 +182,10 @@ export default function UnifiedWorkStream({
 
       const isDone = d.status === 'published';
       const dueDate = (!isDone && activeStage?.dueDate) || d.publishDate || '';
-      const isLate = !isDone && Boolean(dueDate && todayStr > dueDate);
       const assigneeId = !isDone ? activeStage?.ownerId || '' : '';
+      const isUnassigned = !isDone && !assigneeId;
+      // Only assigned items with a real past deadline count as Late (never unassigned sequential slots!)
+      const isLate = !isDone && !isUnassigned && Boolean(dueDate && todayStr > dueDate);
       const latestLink =
         d.publishedLink ||
         activeStage?.workLink ||
@@ -202,7 +207,7 @@ export default function UnifiedWorkStream({
         priority: isLate ? 'High' : 'Medium',
         isDone,
         isLate,
-        isUnassigned: !isDone && !assigneeId,
+        isUnassigned,
         isPendingVerify: !isDone && activeStage?.status === 'pending_verify',
         workLink: latestLink,
         notes: activeStage?.notes || '',
@@ -251,10 +256,11 @@ export default function UnifiedWorkStream({
     baseFiltered.forEach((item) => {
       if (item.isDone) {
         done++;
+      } else if (item.isUnassigned) {
+        unassigned++;
       } else {
         todo++;
         if (item.isLate) late++;
-        if (item.isUnassigned) unassigned++;
       }
     });
     return { todo, late, unassigned, done };
@@ -262,9 +268,9 @@ export default function UnifiedWorkStream({
 
   const visibleItems = useMemo(() => {
     const filtered = baseFiltered.filter((item) => {
-      if (statusTab === 'todo') return !item.isDone;
-      if (statusTab === 'late') return item.isLate;
-      if (statusTab === 'unassigned') return item.isUnassigned;
+      if (statusTab === 'todo') return !item.isDone && !item.isUnassigned;
+      if (statusTab === 'late') return !item.isDone && !item.isUnassigned && item.isLate;
+      if (statusTab === 'unassigned') return !item.isDone && item.isUnassigned;
       if (statusTab === 'done') return item.isDone;
       return true;
     });
@@ -274,6 +280,14 @@ export default function UnifiedWorkStream({
         return (b.raw?.completedAt || b.raw?.publishedAt || b.createdAt || 0) -
           (a.raw?.completedAt || a.raw?.publishedAt || a.createdAt || 0);
       }
+      if (statusTab === 'unassigned') {
+        // Sequential order by Client -> Service -> #1, #2, #3...
+        const cCmp = String(a.clientName || '').localeCompare(String(b.clientName || ''));
+        if (cCmp !== 0) return cCmp;
+        const sCmp = String(a.raw?.serviceName || a.title || '').localeCompare(String(b.raw?.serviceName || b.title || ''));
+        if (sCmp !== 0) return sCmp;
+        return (a.raw?.seq || 0) - (b.raw?.seq || 0);
+      }
       // Urgent / Verify / Late first, then soonest due date
       if (a.isPendingVerify !== b.isPendingVerify) return a.isPendingVerify ? -1 : 1;
       if (a.isLate !== b.isLate) return a.isLate ? -1 : 1;
@@ -281,6 +295,55 @@ export default function UnifiedWorkStream({
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
   }, [baseFiltered, statusTab]);
+
+  // Count unassigned items per (clientId + serviceName) so Admin can 1-tap "Assign All #1..#7"
+  const unassignedGroupCounts = useMemo(() => {
+    const map = {};
+    deliverables.forEach((d) => {
+      if (d.status === 'published' || d.status === 'skipped') return;
+      const st = (d.stages || []).find((s) => s.key === d.currentStage);
+      if (st && !st.ownerId) {
+        const k = `${d.clientId || ''}__${String(d.serviceName || '').trim().toLowerCase()}`;
+        map[k] = (map[k] || 0) + 1;
+      }
+    });
+    return map;
+  }, [deliverables]);
+
+  const handleQuickAssignCard = async (item, newOwnerId) => {
+    if (!newOwnerId) return;
+    if (item.kind === 'task') {
+      await updateDoc(doc(db, 'tasks', item.id), {
+        assigneeId: newOwnerId,
+        status: 'Pending',
+        assignedAt: Date.now(),
+      });
+      sendNotification?.({
+        title: 'New Work Assigned',
+        body: `You were assigned: "${item.title}" (${item.clientName})`,
+        module: 'myday',
+        targetUid: newOwnerId,
+        type: 'info',
+      });
+    } else if (item.activeStage) {
+      await reassignDeliverableStage(item.raw, item.activeStage.key, newOwnerId, sendNotification);
+    }
+    const first = (userMap[newOwnerId]?.name || 'teammate').split(' ')[0];
+    onToast?.(`Assigned to ${first} → moved to Active!`);
+  };
+
+  const handleBulkAssignGroup = async (item, newOwnerId) => {
+    if (!newOwnerId || item.kind !== 'deliverable') return;
+    const count = await bulkAssignServiceDeliverables({
+      deliverables,
+      clientId: item.clientId,
+      serviceName: item.raw?.serviceName,
+      newOwnerId,
+      sendNotification,
+    });
+    const first = (userMap[newOwnerId]?.name || 'teammate').split(' ')[0];
+    onToast?.(`Assigned all ${count} × ${item.raw?.serviceName} to ${first}!`);
+  };
 
   // Live synced reference for the currently open detail sheet
   const liveActiveItem = useMemo(() => {
@@ -491,12 +554,12 @@ export default function UnifiedWorkStream({
         </div>
       )}
 
-      {/* 4 Crystal-Clear Status Tabs (To Do | Late | Unassigned | Done) */}
+      {/* 4 Crystal-Clear Status Tabs (Active | Unassigned | Late | Done) */}
       <div style={{ padding: '2px 12px 6px', display: 'flex', gap: '6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', flexShrink: 0 }}>
         {[
-          { key: 'todo', label: 'To Do', count: counts.todo, activeBg: '#0066CC' },
-          { key: 'late', label: 'Late', count: counts.late, activeBg: '#DC2626' },
+          { key: 'todo', label: 'Active', count: counts.todo, activeBg: '#0066CC' },
           ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, activeBg: '#D97706' }] : []),
+          { key: 'late', label: 'Late', count: counts.late, activeBg: '#DC2626' },
           { key: 'done', label: 'Done', count: counts.done, activeBg: '#059669' },
         ].map((t) => {
           const active = statusTab === t.key;
@@ -634,10 +697,12 @@ export default function UnifiedWorkStream({
         ) : (
           visibleItems.map((item) => {
             const badge = getBadgeMeta(item.badgeType);
-            const due = getDuePill(item.dueDate, item.isDone, todayStr);
+            const due = getDuePill(item.dueDate, item.isDone, todayStr, item.isUnassigned);
             const assignee = item.assigneeId ? userMap[item.assigneeId] : null;
             const totalSteps = item.stages?.length || 0;
             const doneSteps = (item.stages || []).filter((s) => s.status === 'done' || s.status === 'skipped').length;
+            const groupKey = `${item.clientId || ''}__${String(item.raw?.serviceName || '').trim().toLowerCase()}`;
+            const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
 
             return (
               <div
@@ -720,64 +785,116 @@ export default function UnifiedWorkStream({
                   </div>
                 )}
 
-                {/* Row 4: Teammate Chip + 1 Primary Action */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '4px', borderTop: '1px solid #F1F5F9' }}>
-                  <span style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: assignee ? '#0F172A' : '#D97706',
-                    background: assignee ? '#F1F5F9' : '#FFFBEB',
-                    padding: '4px 9px',
-                    borderRadius: '999px',
-                  }}>
-                    <User size={12} />
-                    {assignee ? (assignee.name || assignee.email).split(' ')[0] : 'Unassigned'}
-                  </span>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {item.workLink && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); openWorkLink(item.workLink); }}
-                        style={{ padding: '6px 9px', borderRadius: '9px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-                      >
-                        <ExternalLink size={12} /> Link
-                      </button>
-                    )}
-                    {!item.isDone ? (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
+                {/* Row 4: Teammate Chip (or 1-Tap Quick/Bulk Assign when Unassigned!) + 1 Primary Action */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingTop: '6px', borderTop: '1px solid #F1F5F9', flexWrap: 'wrap' }}>
+                  {item.isUnassigned && canSeeAllTasks ? (
+                    <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, flexWrap: 'wrap' }}>
+                      <select
+                        defaultValue=""
+                        onChange={(e) => handleQuickAssignCard(item, e.target.value)}
                         style={{
-                          padding: '6px 12px',
+                          flex: 1,
+                          minWidth: '130px',
+                          padding: '7px 10px',
                           borderRadius: '9px',
-                          border: 'none',
-                          background: item.isPendingVerify ? '#7C3AED' : '#0066CC',
-                          color: '#FFFFFF',
-                          fontSize: '12px',
+                          border: '1.5px solid #0066CC',
+                          background: '#EFF6FF',
+                          color: '#0066CC',
+                          fontSize: '12.5px',
                           fontWeight: 800,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          cursor: 'pointer',
                         }}
                       >
-                        <CheckCircle2 size={13} />
-                        {item.isPendingVerify
-                          ? 'Review'
-                          : item.kind === 'deliverable'
-                          ? 'Submit Step'
-                          : 'Submit'}
-                      </button>
-                    ) : (
-                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
-                        Open <ChevronRight size={14} />
+                        <option value="">Assign 1 person...</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {(u.name || u.email).split(' ')[0]}
+                          </option>
+                        ))}
+                      </select>
+
+                      {groupUnassignedCount > 1 && (
+                        <select
+                          defaultValue=""
+                          onChange={(e) => handleBulkAssignGroup(item, e.target.value)}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: '9px',
+                            border: '1px solid #CBD5E1',
+                            background: '#FFFFFF',
+                            color: '#334155',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          <option value="">All {groupUnassignedCount} {item.raw?.serviceName} →</option>
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              Assign all {groupUnassignedCount} to {(u.name || u.email).split(' ')[0]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: assignee ? '#0F172A' : '#D97706',
+                        background: assignee ? '#F1F5F9' : '#FFFBEB',
+                        padding: '4px 9px',
+                        borderRadius: '999px',
+                      }}>
+                        <User size={12} />
+                        {assignee ? (assignee.name || assignee.email).split(' ')[0] : 'Unassigned'}
                       </span>
-                    )}
-                  </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {item.workLink && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); openWorkLink(item.workLink); }}
+                            style={{ padding: '6px 9px', borderRadius: '9px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                          >
+                            <ExternalLink size={12} /> Link
+                          </button>
+                        )}
+                        {!item.isDone ? (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); openItemDetail(item); }}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '9px',
+                              border: 'none',
+                              background: item.isPendingVerify ? '#7C3AED' : '#0066CC',
+                              color: '#FFFFFF',
+                              fontSize: '12px',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <CheckCircle2 size={13} />
+                            {item.isPendingVerify
+                              ? 'Review'
+                              : item.kind === 'deliverable'
+                              ? 'Submit Step'
+                              : 'Submit'}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                            Open <ChevronRight size={14} />
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -981,22 +1098,36 @@ export default function UnifiedWorkStream({
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '29px', flexWrap: 'wrap' }}>
                             {canSeeAllTasks ? (
-                              <select
-                                value={st.ownerId || ''}
-                                onChange={async (e) => {
-                                  await reassignDeliverableStage(liveActiveItem.raw, st.key, e.target.value, sendNotification);
-                                  onToast?.('Teammate updated');
-                                }}
-                                style={{ flex: 1, minWidth: '130px', padding: '5px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.ownerId ? '#0066CC' : '#64748B' }}
-                              >
-                                <option value="">Assign teammate...</option>
-                                {users.map((u) => (
-                                  <option key={u.id} value={u.id}>{u.name || u.email}</option>
-                                ))}
-                              </select>
+                              <>
+                                <select
+                                  value={st.ownerId || ''}
+                                  onChange={async (e) => {
+                                    await reassignDeliverableStage(liveActiveItem.raw, st.key, e.target.value, sendNotification);
+                                    onToast?.('Teammate updated');
+                                  }}
+                                  style={{ flex: 1, minWidth: '120px', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '12px', fontWeight: 700, color: st.ownerId ? '#0066CC' : '#64748B' }}
+                                >
+                                  <option value="">Assign teammate...</option>
+                                  {users.map((u) => (
+                                    <option key={u.id} value={u.id}>{u.name || u.email}</option>
+                                  ))}
+                                </select>
+                                {!isStDone && (
+                                  <input
+                                    type="date"
+                                    value={st.dueDate || ''}
+                                    onChange={async (e) => {
+                                      await updateStageDueDate(liveActiveItem.raw, st.key, e.target.value);
+                                      onToast?.(e.target.value ? `Step date set to ${e.target.value}` : 'Step date set to Flexible');
+                                    }}
+                                    style={{ width: '122px', padding: '5px 7px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '11.5px', fontWeight: 700, color: st.dueDate ? '#0F172A' : '#94A3B8' }}
+                                  />
+                                )}
+                              </>
                             ) : (
                               <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
                                 {st.ownerId ? (userMap[st.ownerId]?.name || 'Assigned') : 'Unassigned'}
+                                {st.dueDate ? ` · Due ${st.dueDate}` : ' · Flexible'}
                               </span>
                             )}
 

@@ -275,4 +275,18 @@ describe('Delivery Engine', () => {
     // Case-insensitive deduplication preserves first-seen casing ('Website Banner')
     expect(names.filter((n) => n.toLowerCase() === 'website banner')).toHaveLength(1);
   });
+
+  it('generates sequential monthly deliverables with flexible empty stage dates when flexibleDates is true', () => {
+    const items = buildCycleDeliverables({
+      client: { id: 'c1', name: 'Royal Shining' },
+      service: { id: 's1', name: 'Graphics', quantity: 7, cadence: 'monthly' },
+      cycle: '2026-12',
+      flexibleDates: true,
+    });
+    expect(items).toHaveLength(7);
+    expect(items[0].title).toBe('Graphics #1');
+    expect(items[6].title).toBe('Graphics #7');
+    expect(items[0].publishDate).toBe('');
+    expect(items[0].stages.every((s) => s.dueDate === '')).toBe(true);
+  });
 });
