@@ -45,6 +45,8 @@ const MyDay = () => {
   const [alarmSaving, setAlarmSaving] = useState(false);
   const [myDayToast, setMyDayToast] = useState('');
   const [auditTask, setAuditTask] = useState(null);
+  const [showMyDaySearch, setShowMyDaySearch] = useState(false);
+  const [stageWorkCount, setStageWorkCount] = useState(0);
 
   const getMyDayAudit = (task) => {
     if (!task) return { assignedBy: 'Workspace Admin', assignedWhen: 'Not recorded', assignedTo: 'You' };
@@ -207,7 +209,8 @@ const MyDay = () => {
     return task.taskName || 'Untitled Task';
   };
 
-  const myTasks = tasks.filter(t => t.assigneeId === currentUser?.uid);
+  // Exclude 'delivery_stage' mirror tasks here because MyDayStagesSection displays them cleanly grouped (ZERO duplicates!)
+  const myTasks = tasks.filter(t => t.assigneeId === currentUser?.uid && t.type !== 'delivery_stage');
 
   const previousPendingTasks = useMemo(() => {
     return myTasks.filter(t => {
@@ -239,9 +242,10 @@ const MyDay = () => {
   const wizardTasks = useMemo(() => {
     let combined = [];
     if (historyMode) {
-      combined = myTasks.filter(t => t.status === 'Done' || t.status === 'pending_edit');
+      combined = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed' || t.status === 'pending_edit');
     } else {
-      combined = [...previousPendingTasks, ...todaysTasks].filter(t => t.status !== 'Done' && t.status !== 'pending_edit');
+      // Show ALL pending assigned tasks reliably (never hide tasks due to date mismatch)
+      combined = myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed' && t.status !== 'pending_edit');
     }
     if (searchQuery) {
       combined = combined.filter(t => getTaskDisplayTitle(t).toLowerCase().includes(searchQuery.toLowerCase()));
@@ -376,274 +380,207 @@ const MyDay = () => {
       } catch(e) { return ''; }
     };
 
+    const totalPendingAll = wizardTasks.length + (historyMode ? 0 : stageWorkCount);
+    const totalDoneAll = myTasks.filter(t => t.status === 'Done' || t.status === 'Completed').length;
+
+    const renderCleanTaskCard = (task) => {
+      const dl = getTaskDeadlineInfo(task);
+      const prioColor = task.priority === 'High' ? '#DC2626' : task.priority === 'Medium' ? '#D97706' : '#059669';
+      const prioBg = task.priority === 'High' ? '#FEF2F2' : task.priority === 'Medium' ? '#FFFBEB' : '#ECFDF5';
+      return (
+        <div
+          key={task.id}
+          onClick={() => openDetail(task)}
+          style={{
+            background: '#FFFFFF',
+            borderRadius: '16px',
+            padding: '13px 14px',
+            boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
+            border: task.reopenReason ? '1.5px solid #F59E0B' : '1px solid rgba(15,23,42,0.05)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            cursor: 'pointer',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0066CC', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {task.clientId ? getClientName(task) : 'General Task'}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+              {task.priority && (
+                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', background: prioBg, color: prioColor }}>
+                  {task.priority}
+                </span>
+              )}
+              <span style={{ fontSize: '11px', fontWeight: 700, color: dl.color, background: dl.bg, padding: '2px 7px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <Clock size={10} /> {dl.countdown}
+              </span>
+            </div>
+          </div>
+
+          <MobileExpandableText
+            text={getTaskDisplayTitle(task)}
+            title={task.clientId ? getClientName(task) : 'Task Details'}
+            subtitle={dl.hasDeadline ? dl.label : 'Flexible'}
+            maxLines={2}
+            threshold={72}
+            fontSize={14.5}
+            fontWeight={700}
+            color="#0F172A"
+          />
+
+          {task.reopenReason && (
+            <div style={{ padding: '6px 9px', borderRadius: '8px', background: '#FFFBEB', color: '#B45309', fontSize: '12px', fontWeight: 700 }}>
+              ↺ Returned for Redo: {task.reopenReason}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); openDetail(task); }}
+              style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+            >
+              <CheckCircle size={14} /> Open &amp; Submit Work
+            </button>
+            {!dl.hasDeadline && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }}
+                title="Set Personal Alarm"
+                style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', color: '#6D28D9', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                <AlarmClock size={13} /> Alarm
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setAuditTask(task); }}
+              title="Who assigned this task"
+              style={{ height: '36px', padding: '0 10px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC', color: '#475569', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+            >
+              Info
+            </button>
+          </div>
+        </div>
+      );
+    };
+
     return (
       <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
 
-        {/* ── Progress bar strip ───────────────────────── */}
-        {!historyMode && (
-          <div style={{ padding: '0 16px 12px' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:6 }}>
-              <span style={{ fontSize:13, color:'#8E8E93', fontWeight:600 }}>
-                {completedToday} of {totalToday} done today
-              </span>
-              <span style={{ fontSize:15, fontWeight:800, color:'#34C759' }}>{progressPercent}%</span>
-            </div>
-            <div className="mob-progress">
-              <div className="mob-progress__fill" style={{ width:`${progressPercent}%`, background:'#34C759' }}/>
-            </div>
-          </div>
-        )}
-
-        {/* ── Unified Search + Date + Sort + History Bar ── */}
-        <div className="evo-mob-search-row" style={{ paddingBottom: 6 }}>
-          <div className="evo-mob-search-box">
-            <Search size={16} color="#94A3B8" />
-            <input type="text" placeholder="Search tasks..."
-              value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+        {/* ── Ultra-Clean Single 42px Control Bar (Zero clutter!) ── */}
+        <div style={{ padding: '8px 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexShrink: 0 }}>
+          <div className="evo-seg-bar" style={{ flex: 1, margin: 0 }}>
+            <button
+              type="button"
+              className={`evo-seg-btn ${!historyMode ? 'active' : ''}`}
+              onClick={() => { setHistoryMode(false); setCurrentPage(1); setActiveTaskId(null); }}
+            >
+              To Do ({!historyMode ? totalPendingAll : myTasks.filter(t => t.status !== 'Done' && t.status !== 'Completed').length + stageWorkCount})
+            </button>
+            <button
+              type="button"
+              className={`evo-seg-btn ${historyMode ? 'active' : ''}`}
+              onClick={() => { setHistoryMode(true); setCurrentPage(1); setActiveTaskId(null); }}
+            >
+              Completed ({totalDoneAll})
+            </button>
           </div>
           <button
             type="button"
-            onClick={() => { setHistoryMode(!historyMode); setCurrentPage(1); setActiveTaskId(null); }}
+            onClick={() => setShowMyDaySearch((v) => !v)}
+            aria-label="Search or sort"
             style={{
-              padding: '0 13px', minHeight: 42, borderRadius: 13, border: 'none', fontWeight: 700, fontSize: 13,
-              background: historyMode ? '#FF6820' : '#FFFFFF', color: historyMode ? '#FFFFFF' : '#0F172A',
-              boxShadow: '0 1px 3px rgba(15,23,42,0.06)', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0
+              width: 38, height: 38, borderRadius: 11,
+              border: showMyDaySearch || searchQuery ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+              background: showMyDaySearch || searchQuery ? '#EFF6FF' : '#FFFFFF',
+              color: showMyDaySearch || searchQuery ? '#0066CC' : '#334155',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
             }}
           >
-            {historyMode ? '← Queue' : 'History'}
+            <Search size={16} />
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, padding: '0 16px 10px', alignItems: 'center' }}>
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={e => { setSelectedDate(e.target.value); setCurrentPage(1); }}
-            style={{
-              flex: 1, minHeight: 36, padding: '6px 10px', borderRadius: 10,
-              border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF',
-              fontSize: 13, fontWeight: 600, color: '#0F172A'
-            }}
-          />
-          <select
-            value={sortBy}
-            onChange={e => { setSortBy(e.target.value); setCurrentPage(1); setActiveTaskId(null); }}
-            style={{
-              flex: 1, minHeight: 36, padding: '6px 10px', borderRadius: 10,
-              border: '1px solid rgba(15,23,42,0.08)', outline: 'none',
-              fontWeight: 600, background: '#FFFFFF', fontSize: 13, color: '#0F172A'
-            }}
-          >
-            <option value="priority">Priority First</option>
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-          </select>
-        </div>
-
-        {/* ── Grouped Multi-Stage Production Tasks ─────── */}
-        {!historyMode && (
-          <MyDayStagesSection users={users} onToast={showMyDayToast} />
+        {/* Collapsible Search + Sort (hidden until tapped) */}
+        {(showMyDaySearch || searchQuery) && (
+          <div style={{ padding: '0 14px 8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div className="evo-mob-search-box" style={{ flex: 1 }}>
+              <Search size={15} color="#94A3B8" />
+              <input type="text" placeholder="Search my work..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+            </div>
+            <select
+              value={sortBy}
+              onChange={e => { setSortBy(e.target.value); setCurrentPage(1); setActiveTaskId(null); }}
+              style={{ minHeight: 38, padding: '6px 8px', borderRadius: 11, border: '1px solid rgba(15,23,42,0.08)', fontWeight: 700, background: '#FFFFFF', fontSize: 12, color: '#0F172A' }}
+            >
+              <option value="priority">Urgent First</option>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+            </select>
+          </div>
         )}
 
-        {/* ── Task List ────────────────────────────────── */}
-        <div style={{ paddingBottom:100 }}>
+        {/* ── Grouped Multi-Stage Client Package Work (Zero duplicates!) ── */}
+        {!historyMode && (
+          <MyDayStagesSection
+            users={users}
+            searchQuery={searchQuery}
+            onToast={showMyDayToast}
+            onCountChange={setStageWorkCount}
+          />
+        )}
 
-          {wizardTasks.length === 0 ? (
-            <div className="mob-empty">
+        {/* ── Individual Tasks List ────────────────────────────────── */}
+        <div style={{ paddingBottom: 104 }}>
+
+          {wizardTasks.length === 0 && (historyMode || stageWorkCount === 0) ? (
+            <div className="mob-empty" style={{ paddingTop: 32 }}>
               <div className="mob-empty__icon">
                 <Target size={36} color={historyMode ? '#8E8E93' : '#34C759'} />
               </div>
-              <p className="mob-empty__title">{historyMode ? 'No history' : 'All done! 🎉'}</p>
+              <p className="mob-empty__title">{historyMode ? 'No completed work yet' : 'All caught up! 🎉'}</p>
               <p className="mob-empty__sub">
-                {historyMode ? 'No completed tasks yet.' : 'You have no pending tasks for today.'}
+                {historyMode ? 'Finished tasks will show up here.' : 'You have no pending work right now.'}
               </p>
             </div>
           ) : historyMode ? (
-            /* History view — flat list */
-            <>
-              <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Work History ({histTasks.length})</p>
-              <div className="mob-group">
-                {histTasks.map(task => (
-                  <div key={task.id} className="mob-task-row" onClick={() => openDetail(task)}>
-                    <div className="mob-task-row__check done"><CheckCircle size={14} color="white" /></div>
-                    <div className="mob-task-row__body">
-                      <div className="mob-task-row__name done">{getTaskDisplayTitle(task)}</div>
-                      <div className="mob-task-row__meta" style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-                        {task.clientId && <span style={{ color:'#007AFF', marginTop: '2px', fontSize: '11px', fontWeight: 600 }}>{getClientName(task)}</span>}
-                        {task.createdAt && <span style={{ color:'#8E8E93', fontSize: '11px', fontWeight: 600 }}>{formatDate(task.createdAt)}</span>}
-                      </div>
-                      {task.submissionNotes && <div className="mob-task-row__meta">Note: {task.submissionNotes.slice(0,40)}</div>}
+            <div style={{ padding: '4px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {histTasks.map(task => (
+                <div
+                  key={task.id}
+                  onClick={() => openDetail(task)}
+                  style={{ background: '#FFFFFF', borderRadius: '14px', padding: '12px 14px', boxShadow: '0 1px 3px rgba(15,23,42,0.05)', display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
+                >
+                  <div className="mob-task-row__check done" style={{ flexShrink: 0 }}><CheckCircle size={14} color="white" /></div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#64748B', textDecoration: 'line-through', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {getTaskDisplayTitle(task)}
                     </div>
-                    <div className="mob-task-row__trailing"><span style={{ color:'#C7C7CC', fontSize:20 }}>›</span></div>
+                    <div style={{ fontSize: '11.5px', color: '#8E8E93', marginTop: 2 }}>
+                      {task.clientId ? `${getClientName(task)} · ` : ''}{formatDate(task.completedAt || task.createdAt)}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            /* Queue — grouped by priority */
-            <>
-              {highTasks.length > 0 && (
-                <>
-                  <div className="evo-mob-section-title" style={{ paddingTop: 10 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#FF3B30' }} />
-                      High Priority ({highTasks.length})
-                    </span>
-                  </div>
-                  <div className="mob-group">
-                    {highTasks.map(task => {
-                      const dl = getTaskDeadlineInfo(task);
-                      return (
-                        <div key={task.id} className="mob-task-row" onClick={() => openDetail(task)}>
-                          <button type="button" aria-label="Quick complete" className="mob-task-row__check" onClick={(e) => quickMarkDone(e, task)} style={{ background: '#FFF', padding: 0, cursor: 'pointer' }} />
-                          <div className="mob-task-row__body">
-                            <div className="mob-task-row__name">{getTaskDisplayTitle(task)}</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: dl.color, background: dl.bg, padding: '2px 7px', borderRadius: 6, display: 'inline-flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums' }}>
-                                <Clock size={11} /> {dl.countdown}
-                              </span>
-                              {!dl.hasDeadline && (
-                                <button type="button" onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }} style={{ border: 'none', background: 'rgba(124,58,237,0.1)', color: '#6D28D9', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                                  <AlarmClock size={11} /> Set Alarm
-                                </button>
-                              )}
-                              <button type="button" onClick={(e) => { e.stopPropagation(); setAuditTask(task); }} style={{ border: 'none', background: '#F1F5F9', color: '#475569', padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
-                                Info
-                              </button>
-                              {dl.hasDeadline && <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{dl.label}</span>}
-                              {task.clientId && <span style={{ color: '#0066CC', fontSize: 11, fontWeight: 700 }}>· {getClientName(task)}</span>}
-                            </div>
-                            {task.status === 'pending_edit' && <div className="mob-task-row__meta" style={{ color:'#FF9500' }}>Edit Requested</div>}
-                          </div>
-                          <div className="mob-task-row__trailing">
-                            <span className="mob-pill mob-pill--red">High</span>
-                            <span style={{ color:'#C7C7CC', fontSize:20, marginLeft:4 }}>›</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-              {medTasks.length > 0 && (
-                <>
-                  <div className="evo-mob-section-title">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#FF9500' }} />
-                      Medium Priority ({medTasks.length})
-                    </span>
-                  </div>
-                  <div className="mob-group">
-                    {medTasks.map(task => {
-                      const dl = getTaskDeadlineInfo(task);
-                      return (
-                        <div key={task.id} className="mob-task-row" onClick={() => openDetail(task)}>
-                          <button type="button" aria-label="Quick complete" className="mob-task-row__check" onClick={(e) => quickMarkDone(e, task)} style={{ background: '#FFF', padding: 0, cursor: 'pointer' }} />
-                          <div className="mob-task-row__body">
-                            <div className="mob-task-row__name">{getTaskDisplayTitle(task)}</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: dl.color, background: dl.bg, padding: '2px 7px', borderRadius: 6, display: 'inline-flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums' }}>
-                                <Clock size={11} /> {dl.countdown}
-                              </span>
-                              {!dl.hasDeadline && (
-                                <button type="button" onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }} style={{ border: 'none', background: 'rgba(124,58,237,0.1)', color: '#6D28D9', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                                  <AlarmClock size={11} /> Set Alarm
-                                </button>
-                              )}
-                              <button type="button" onClick={(e) => { e.stopPropagation(); setAuditTask(task); }} style={{ border: 'none', background: '#F1F5F9', color: '#475569', padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
-                                Info
-                              </button>
-                              {dl.hasDeadline && <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{dl.label}</span>}
-                              {task.clientId && <span style={{ color: '#0066CC', fontSize: 11, fontWeight: 700 }}>· {getClientName(task)}</span>}
-                            </div>
-                            {task.status === 'pending_edit' && <div className="mob-task-row__meta" style={{ color:'#FF9500' }}>Edit Requested</div>}
-                          </div>
-                          <div className="mob-task-row__trailing">
-                            <span className="mob-pill mob-pill--orange">Med</span>
-                            <span style={{ color:'#C7C7CC', fontSize:20, marginLeft:4 }}>›</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-              {lowTasks.length > 0 && (
-                <>
-                  <div className="evo-mob-section-title">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#34C759' }} />
-                      Other Tasks ({lowTasks.length})
-                    </span>
-                  </div>
-                  <div className="mob-group">
-                    {lowTasks.map(task => {
-                      const dl = getTaskDeadlineInfo(task);
-                      return (
-                        <div key={task.id} className="mob-task-row" onClick={() => openDetail(task)}>
-                          <button type="button" aria-label="Quick complete" className="mob-task-row__check" onClick={(e) => quickMarkDone(e, task)} style={{ background: '#FFF', padding: 0, cursor: 'pointer' }} />
-                          <div className="mob-task-row__body">
-                            <div className="mob-task-row__name">{getTaskDisplayTitle(task)}</div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: dl.color, background: dl.bg, padding: '2px 7px', borderRadius: 6, display: 'inline-flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums' }}>
-                                <Clock size={11} /> {dl.countdown}
-                              </span>
-                              {!dl.hasDeadline && (
-                                <button type="button" onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }} style={{ border: 'none', background: 'rgba(124,58,237,0.1)', color: '#6D28D9', padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                                  <AlarmClock size={11} /> Set Alarm
-                                </button>
-                              )}
-                              <button type="button" onClick={(e) => { e.stopPropagation(); setAuditTask(task); }} style={{ border: 'none', background: '#F1F5F9', color: '#475569', padding: '2px 7px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
-                                Info
-                              </button>
-                              {dl.hasDeadline && <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>{dl.label}</span>}
-                              {task.clientId && <span style={{ color: '#0066CC', fontSize: 11, fontWeight: 700 }}>· {getClientName(task)}</span>}
-                            </div>
-                          </div>
-                          <div className="mob-task-row__trailing">
-                            <span style={{ color:'#C7C7CC', fontSize:20 }}>›</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-              {doneTasks.length > 0 && (
-                <>
-                  <p className="mob-sec-hdr">✅ Done Today ({doneTasks.length})</p>
-                  <div className="mob-group">
-                    {doneTasks.map(task => (
-                      <div key={task.id} className="mob-task-row" onClick={() => openDetail(task)}>
-                        <div className="mob-task-row__check done"><CheckCircle size={14} color="white" /></div>
-                        <div className="mob-task-row__body">
-                          <div className="mob-task-row__name done">{getTaskDisplayTitle(task)}</div>
-                          <div className="mob-task-row__meta" style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-                            {task.clientId && <span style={{ color:'#007AFF', marginTop: '2px', fontSize: '11px', fontWeight: 600 }}>{getClientName(task)}</span>}
-                            {task.createdAt && <span style={{ color:'#8E8E93', fontSize: '11px', fontWeight: 600 }}>{formatDate(task.createdAt)}</span>}
-                          </div>
-                        </div>
-                        <div className="mob-task-row__trailing">
-                          <span className="mob-pill mob-pill--green">Done</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-              {highTasks.length === 0 && medTasks.length === 0 && lowTasks.length === 0 && doneTasks.length === 0 && (
-                <div className="mob-empty">
-                  <div className="mob-empty__icon"><Target size={36} color="#34C759" /></div>
-                  <p className="mob-empty__title">All Done! 🎉</p>
-                  <p className="mob-empty__sub">No pending tasks found.</p>
+                  <ChevronRight size={16} color="#CBD5E1" />
+                </div>
+              ))}
+            </div>
+          ) : wizardTasks.length > 0 ? (
+            <div style={{ padding: '4px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {stageWorkCount > 0 && (
+                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', paddingTop: 4 }}>
+                  Other Assigned Tasks ({wizardTasks.length})
                 </div>
               )}
-            </>
-          )}
+              {paginatedQueue.map(renderCleanTaskCard)}
+            </div>
+          ) : null}
 
-          {/* Mobile Pagination */}
-          {wizardTasks.length > 0 && (
-            <div style={{ padding: '16px', borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+          {/* Mobile Pagination — only show if > 1 page */}
+          {wizardTasks.length > itemsPerPage && (
+            <div style={{ padding: '14px' }}>
               <Pagination
                 currentPage={currentPage}
                 totalItems={wizardTasks.length}

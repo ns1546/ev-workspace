@@ -17,7 +17,7 @@ import MobileExpandableText from '../components/MobileExpandableText';
  * - If a user owns all 3 stages of a task, ALL their stages appear grouped together in ONE clean card.
  * - If different users own different stages, completing a stage automatically hands off to the next user.
  */
-export default function MyDayStagesSection({ users = [], onToast }) {
+export default function MyDayStagesSection({ users = [], searchQuery = '', onToast, onCountChange }) {
   const { currentUser, userData } = useAuth();
   const { sendNotification } = useNotifications();
   const [deliverables, setDeliverables] = useState([]);
@@ -56,12 +56,19 @@ export default function MyDayStagesSection({ users = [], onToast }) {
   const myDeliverables = useMemo(() => {
     const uid = currentUser?.uid;
     if (!uid) return [];
+    const q = (searchQuery || '').trim().toLowerCase();
     return deliverables
       .filter((d) => {
         if (d.status === 'published' || d.status === 'skipped') return false;
-        return (d.stages || []).some(
+        const ownsStage = (d.stages || []).some(
           (s) => s.ownerId === uid && s.status !== 'done' && s.status !== 'skipped'
         );
+        if (!ownsStage) return false;
+        if (q) {
+          const hay = `${d.clientName || ''} ${d.title || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
       })
       .sort((a, b) => {
         const aMyActive = (a.stages || []).some((s) => s.key === a.currentStage && s.ownerId === uid) ? 0 : 1;
@@ -69,7 +76,11 @@ export default function MyDayStagesSection({ users = [], onToast }) {
         if (aMyActive !== bMyActive) return aMyActive - bMyActive;
         return String(a.publishDate || '9999').localeCompare(String(b.publishDate || '9999'));
       });
-  }, [deliverables, currentUser?.uid]);
+  }, [deliverables, currentUser?.uid, searchQuery]);
+
+  useEffect(() => {
+    onCountChange?.(myDeliverables.length);
+  }, [myDeliverables.length, onCountChange]);
 
   if (myDeliverables.length === 0) return null;
 
@@ -103,10 +114,10 @@ export default function MyDayStagesSection({ users = [], onToast }) {
   };
 
   return (
-    <div style={{ padding: '4px 16px 10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+    <div style={{ padding: '4px 14px 8px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: '12px', fontWeight: 800, color: '#7C3AED', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-          <Layers size={13} /> My Production Stages ({myDeliverables.length})
+        <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#7C3AED', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+          <Layers size={13} /> Client Package Work ({myDeliverables.length})
         </span>
       </div>
 
@@ -199,7 +210,7 @@ export default function MyDayStagesSection({ users = [], onToast }) {
                   }}
                   style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
                 >
-                  <CheckCircle2 size={14} /> Complete &ldquo;{activeStage.label}&rdquo;
+                  <CheckCircle2 size={14} /> Submit &ldquo;{activeStage.label}&rdquo;
                 </button>
               )}
             </div>
