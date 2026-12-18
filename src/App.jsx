@@ -120,6 +120,13 @@ const App = () => {
     window.history.replaceState({ menu: activeMenu }, '', `#${activeMenu}`);
 
     const handlePopState = (event) => {
+      // If inside an EvoBoard sub-view (e.g. Team Load, Roadmaps, etc.), return to All Work instead of Home!
+      if (activeMenu === 'evoboard' && typeof window.__evoBoardCanGoBack === 'function' && window.__evoBoardCanGoBack()) {
+        window.history.pushState({ menu: 'evoboard' }, '', '#evoboard');
+        window.dispatchEvent(new CustomEvent('evoboard-back'));
+        return;
+      }
+
       // First, dispatch a global event to close any open modals (if they are listening)
       window.dispatchEvent(new CustomEvent('close-modals'));
 
@@ -232,6 +239,10 @@ const App = () => {
 
           // Handle Android hardware back button
           CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+            if (typeof window.__evoBoardCanGoBack === 'function' && window.__evoBoardCanGoBack()) {
+              window.dispatchEvent(new CustomEvent('evoboard-back'));
+              return;
+            }
             if (!canGoBack) CapacitorApp.exitApp();
             else window.history.back();
           });
@@ -535,6 +546,10 @@ const App = () => {
                   <button
                     className="mobile-app-bar__back"
                     onClick={() => {
+                      if (activeMenu === 'evoboard' && typeof window.__evoBoardCanGoBack === 'function' && window.__evoBoardCanGoBack()) {
+                        window.dispatchEvent(new CustomEvent('evoboard-back'));
+                        return;
+                      }
                       if (window.history.length > 1) {
                         window.history.back();
                       } else {

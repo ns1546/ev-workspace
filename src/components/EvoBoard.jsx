@@ -73,23 +73,53 @@ const EvoBoard = () => {
           }}
         >
           {/* Single Sleek Section Switcher Pill -> Opens 7-Section Hub Sheet */}
-          <button
-            type="button"
-            onClick={() => setSectionMenuOpen(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '9px',
-              padding: '6px 12px 6px 7px',
-              borderRadius: '14px',
-              border: '1px solid rgba(15,23,42,0.08)',
-              background: '#FFFFFF',
-              boxShadow: '0 1px 3px rgba(15,23,42,0.05)',
-              cursor: 'pointer',
-              minWidth: 0,
-              maxWidth: '72%',
-            }}
-          >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+            {activeEngineTab !== 'Tasks' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveEngineTab('Tasks');
+                  setCurrentPage(1);
+                }}
+                aria-label="Back to All Work"
+                style={{
+                  height: 40,
+                  padding: '0 10px',
+                  borderRadius: '13px',
+                  border: '1px solid rgba(15,23,42,0.08)',
+                  background: '#FFFFFF',
+                  color: '#0066CC',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  boxShadow: '0 1px 3px rgba(15,23,42,0.05)',
+                }}
+              >
+                <ChevronLeft size={16} />
+                <span>Work</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSectionMenuOpen(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '9px',
+                padding: '6px 12px 6px 7px',
+                borderRadius: '14px',
+                border: '1px solid rgba(15,23,42,0.08)',
+                background: '#FFFFFF',
+                boxShadow: '0 1px 3px rgba(15,23,42,0.05)',
+                cursor: 'pointer',
+                minWidth: 0,
+                maxWidth: '100%',
+              }}
+            >
             <span
               style={{
                 width: 28,
@@ -135,6 +165,7 @@ const EvoBoard = () => {
             </div>
             <ChevronDown size={15} color="#64748B" style={{ flexShrink: 0, marginLeft: '2px' }} />
           </button>
+          </div>
 
           {rightControls && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -278,9 +309,25 @@ const EvoBoard = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(50);
   
+  // Support native Back button inside EvoBoard sub-views (return to All Work instead of Home!)
   useEffect(() => {
-    setCurrentPage(1);
-  }, [activeEngineTab, activeStatusTab]);
+    window.__evoBoardCanGoBack = () => Boolean(sectionMenuOpen || activeEngineTab !== 'Tasks');
+    const handleEvoBack = () => {
+      if (sectionMenuOpen) {
+        setSectionMenuOpen(false);
+        return;
+      }
+      if (activeEngineTab !== 'Tasks') {
+        setActiveEngineTab('Tasks');
+        setCurrentPage(1);
+      }
+    };
+    window.addEventListener('evoboard-back', handleEvoBack);
+    return () => {
+      window.removeEventListener('evoboard-back', handleEvoBack);
+      if (window.__evoBoardCanGoBack) delete window.__evoBoardCanGoBack;
+    };
+  }, [activeEngineTab, sectionMenuOpen]);
   
   // Sorting
   const [sortConfig, setSortConfig] = useState({ key: 'createdAt', direction: 'desc' });
