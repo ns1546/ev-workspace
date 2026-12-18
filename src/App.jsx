@@ -1,6 +1,7 @@
 import React, { useState, useTransition, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
+import LumaSpin from './components/ui/LumaSpin';
 import { 
   LayoutDashboard, 
   Users, 
@@ -433,41 +434,15 @@ const App = () => {
             zIndex: 2,
           }}
         >
-          <div style={{ position: 'relative', width: 100, height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {isUnlocking && (
-              <motion.div
-                animate={{ scale: [0.85, 1.34], opacity: [0.32, 0] }}
-                transition={{ duration: 1.9, repeat: Infinity, ease: [0.22, 1, 0.36, 1] }}
-                style={{ position: 'absolute', inset: 4, borderRadius: '50%', border: '1px solid rgba(186, 208, 240, 0.45)' }}
-              />
-            )}
-            <svg width="100" height="100" viewBox="0 0 100 100" style={{ position: 'absolute', inset: 0 }}>
-              <defs>
-                <linearGradient id="evo-lock-arc" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="rgba(255,255,255,0)" />
-                  <stop offset="55%" stopColor="rgba(186,208,240,0.55)" />
-                  <stop offset="100%" stopColor="rgba(241,245,249,0.92)" />
-                </linearGradient>
-              </defs>
-              <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1.25" />
-              <motion.circle
-                cx="50"
-                cy="50"
-                r="44"
-                fill="none"
-                stroke="url(#evo-lock-arc)"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeDasharray={isUnlocking ? '82 195' : '46 230'}
-                animate={{ rotate: 360 }}
-                transition={{ duration: isUnlocking ? 1.8 : 7.5, repeat: Infinity, ease: 'linear' }}
-                style={{ transformOrigin: '50px 50px' }}
-              />
-            </svg>
-            <div style={{ width: 66, height: 66, borderRadius: '50%', background: 'linear-gradient(145deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02))', border: '1px solid rgba(255,255,255,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(226,232,240,0.92)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14)' }}>
-              <Lock size={26} strokeWidth={1.8} />
-            </div>
-          </div>
+          <LumaSpin
+            size={84}
+            stroke={3}
+            duration={isUnlocking ? 2.1 : 3.4}
+            variant="dark"
+            center={
+              <Lock size={22} strokeWidth={1.9} color="rgba(241, 245, 249, 0.9)" />
+            }
+          />
           <h2 style={{ margin: 0, fontSize: '21px', fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.02em' }}>Workspace Locked</h2>
           
           {permissionDenied ? (

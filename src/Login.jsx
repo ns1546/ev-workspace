@@ -22,6 +22,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from './contexts/AuthContext';
+import LumaSpin from './components/ui/LumaSpin';
 import {
   getNativeBiometricStatus,
   enrollNativeBiometric,
@@ -354,6 +355,42 @@ const Login = () => {
           overflow: 'hidden',
         }}
       >
+        {/* Serene LumaSpin Verification Overlay (while authenticating) */}
+        <AnimatePresence>
+          {(loading || bioLoading || googleLoading) && !authSuccess && (
+            <motion.div
+              key="auth-verifying"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(9, 13, 22, 0.88)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+                zIndex: 18,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 20,
+              }}
+            >
+              <LumaSpin size={68} stroke={2.8} duration={2.35} variant="dark" />
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: '#F8FAFC', letterSpacing: '-0.01em' }}>
+                  {bioLoading ? 'Verifying biometrics' : googleLoading ? 'Connecting with Google' : 'Verifying credentials'}
+                </div>
+                <div style={{ fontSize: 12, color: 'rgba(148, 163, 184, 0.72)', marginTop: 4, fontWeight: 500 }}>
+                  Securing your workspace session
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Serene Enterprise Verification Checkmark Overlay (SVG Stroke-Draw) */}
         <AnimatePresence>
           {authSuccess && (
@@ -650,7 +687,7 @@ const Login = () => {
                 }}
               >
                 {googleLoading ? (
-                  <div style={{ width: 19, height: 19, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#FFFFFF', borderRadius: '50%', animation: 'evo-spin 0.8s linear infinite' }} />
+                  <LumaSpin size={20} stroke={2} duration={2.1} variant="accent" />
                 ) : (
                   <GoogleIcon />
                 )}
@@ -794,7 +831,7 @@ const Login = () => {
               >
                 {loading ? (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                    <div style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#FFFFFF', borderRadius: '50%', animation: 'evo-spin 0.8s linear infinite' }} />
+                    <LumaSpin size={18} stroke={2} duration={2.1} variant="accent" />
                     Authenticating...
                   </span>
                 ) : (
