@@ -168,11 +168,50 @@ const EvoBoard = () => {
           </button>
           </div>
 
-          {rightControls && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              {rightControls}
-            </div>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            {rightControls || (
+              <HangingActionMenu
+                direction="down"
+                align="right"
+                size="md"
+                accent="#0066CC"
+                triggerLabel="Actions"
+                triggerIcon={<SlidersHorizontal size={15} strokeWidth={2.3} />}
+                ariaLabel="Task page actions"
+                items={[
+                  {
+                    id: 'quick-work',
+                    label: 'Quick Task',
+                    icon: <Plus size={16} />,
+                    color: '#0066CC',
+                    onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })),
+                  },
+                  {
+                    id: 'step-work',
+                    label: 'Client Service Work',
+                    icon: <Layers size={16} />,
+                    color: '#7C3AED',
+                    onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'steps' } })),
+                  },
+                  activeEngineTab !== 'Tasks' && {
+                    id: 'all-work',
+                    label: 'All Work',
+                    icon: <ListTodo size={16} />,
+                    color: '#0EA5E9',
+                    onClick: () => { setActiveEngineTab('Tasks'); setCurrentPage(1); },
+                  },
+                  canSeeAllTasks && {
+                    id: 'sync-month',
+                    label: syncingMonth ? 'Syncing…' : 'Sync Month',
+                    icon: <RefreshCw size={15} className={syncingMonth ? 'spin' : ''} />,
+                    color: '#10B981',
+                    disabled: syncingMonth,
+                    onClick: handleSyncMonthDeliverables,
+                  },
+                ]}
+              />
+            )}
+          </div>
         </div>
 
         {/* 7-Section EvoBoard Hub Bottom Sheet (Native Finger-Drag to Close, No × Button) */}

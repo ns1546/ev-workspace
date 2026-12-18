@@ -5,7 +5,7 @@ import { collection, onSnapshot, doc, updateDoc, addDoc, serverTimestamp } from 
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
-import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2, Plus, SlidersHorizontal, ListTodo } from 'lucide-react';
 import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
 import Linkify from './Linkify';
@@ -14,6 +14,7 @@ import AutoGrowTextarea from './AutoGrowTextarea';
 import MyDayStagesSection from '../delivery/MyDayStagesSection';
 import MobileBottomSheet from './MobileBottomSheet';
 import SwipeableRow from './ui/SwipeableRow';
+import HangingActionMenu from './ui/HangingActionMenu';
 import { showSmartToast } from '../utils/themeManager';
 import { useLongPressManager } from '../hooks/useLongPress';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -516,20 +517,44 @@ const MyDay = () => {
               Completed ({totalDoneAll})
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowMyDaySearch((v) => !v)}
-            aria-label="Search or sort"
-            style={{
-              width: 38, height: 38, borderRadius: 11,
-              border: showMyDaySearch || searchQuery ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
-              background: showMyDaySearch || searchQuery ? '#EFF6FF' : '#FFFFFF',
-              color: showMyDaySearch || searchQuery ? '#0066CC' : '#334155',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
-            }}
-          >
-            <Search size={16} />
-          </button>
+          <HangingActionMenu
+            direction="down"
+            align="right"
+            size="md"
+            accent="#0066CC"
+            triggerIcon={<SlidersHorizontal size={16} strokeWidth={2.3} />}
+            ariaLabel="My Day actions"
+            items={[
+              {
+                id: 'quick-task',
+                label: 'New Quick Task',
+                icon: <Plus size={16} />,
+                color: '#0066CC',
+                onClick: () => window.dispatchEvent(new CustomEvent('open-give-work', { detail: { mode: 'single' } })),
+              },
+              {
+                id: 'search-sort',
+                label: showMyDaySearch ? 'Hide Search' : 'Search & Sort',
+                icon: <Search size={16} />,
+                color: '#0EA5E9',
+                onClick: () => setShowMyDaySearch((v) => !v),
+              },
+              {
+                id: 'alarms',
+                label: 'Work Alarms',
+                icon: <AlarmClock size={16} />,
+                color: '#7C3AED',
+                onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'alarms' } })),
+              },
+              {
+                id: 'all-tasks',
+                label: 'Open All Tasks',
+                icon: <ListTodo size={16} />,
+                color: '#10B981',
+                onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'evoboard' } })),
+              },
+            ]}
+          />
         </div>
 
         {/* Collapsible Search + Sort (hidden until tapped) */}
