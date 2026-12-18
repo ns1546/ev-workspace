@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, ArrowRight, Clock, UserCheck, X } from 'lucide-react';
 import { replanAfterDelay } from './engine';
 import { reassignDeliverableStage, reportStageDelay } from './deliveryActions';
@@ -87,7 +88,7 @@ export default function DelayReportSheet({
     }
   };
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
       style={{
@@ -95,7 +96,7 @@ export default function DelayReportSheet({
         inset: 0,
         background: 'rgba(15,23,42,0.54)',
         backdropFilter: 'blur(4px)',
-        zIndex: 980,
+        zIndex: 10080,
         display: 'flex',
         alignItems: 'flex-end',
         justifyContent: 'center',
@@ -106,7 +107,7 @@ export default function DelayReportSheet({
         style={{
           width: '100%',
           maxWidth: '500px',
-          maxHeight: '88vh',
+          maxHeight: '85dvh',
           background: '#FFFFFF',
           borderRadius: '22px 22px 0 0',
           overflow: 'hidden',
@@ -132,7 +133,7 @@ export default function DelayReportSheet({
           </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px calc(44px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* Reason Category Chips */}
           <div>
             <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', marginBottom: '8px' }}>Why is it delayed?</div>
@@ -273,6 +274,7 @@ export default function DelayReportSheet({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

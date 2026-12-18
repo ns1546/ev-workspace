@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   Calendar,
@@ -1053,14 +1054,14 @@ export default function DeliveryHub() {
       </div>
 
       {/* CLIENT MONTH DETAIL BOTTOM SHEET */}
-      {selectedClientSummary && (
+      {selectedClientSummary && createPortal(
         <div
           onClick={() => setSelectedClientId(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)', zIndex: 900, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)', zIndex: 10050, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '560px', maxHeight: '86vh', background: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+            style={{ width: '100%', maxWidth: '560px', maxHeight: '85dvh', background: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
             <div
               onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
@@ -1101,7 +1102,7 @@ export default function DeliveryHub() {
               </div>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px 28px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(40px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {selectedClientSummary.items.length === 0 ? (
                 <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13.5px' }}>
                   No deliverables for this client in {formatCycleLabel(cycle)}.
@@ -1162,18 +1163,19 @@ export default function DeliveryHub() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* DELIVERABLE STAGE WORK / SUBMIT / VERIFY / DRIVE LINK MODAL */}
-      {activeModalDeliv && (
+      {activeModalDeliv && createPortal(
         <div
           onClick={() => setActiveModalDeliv(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(4px)', zIndex: 950, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(4px)', zIndex: 10060, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '520px', maxHeight: '88vh', background: '#FFFFFF', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+            style={{ width: '100%', maxWidth: '520px', maxHeight: '85dvh', background: '#FFFFFF', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
             <div
               onTouchStart={(e) => setSheetTouchY(e.touches?.[0]?.clientY ?? null)}
@@ -1248,7 +1250,7 @@ export default function DeliveryHub() {
               </div>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px calc(28px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '16px 16px calc(44px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {/* Stage Timeline with Clickable Drive Links */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {(activeModalDeliv.stages || []).map((st) => {
@@ -1440,19 +1442,20 @@ export default function DeliveryHub() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ADD-ON / EXTRA SERVICE MODAL */}
-      {addOnOpen && (
+      {addOnOpen && createPortal(
         <div
           onClick={() => setAddOnOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 960, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateAddOn}
-            style={{ width: '100%', maxWidth: '420px', background: '#FFFFFF', borderRadius: '20px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            style={{ width: '100%', maxWidth: '420px', maxHeight: '85dvh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px 20px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Add Extra / One-Time Deliverable</span>
@@ -1508,7 +1511,8 @@ export default function DeliveryHub() {
               {submitting ? 'Creating...' : 'Create Deliverable'}
             </button>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* DELAY REPORT & AUTO RE-PLAN SHEET */}
@@ -1528,14 +1532,14 @@ export default function DeliveryHub() {
       )}
 
       {/* ADMIN OFF-DAY MANAGER MODAL */}
-      {offDayOpen && isAdmin && (
+      {offDayOpen && isAdmin && createPortal(
         <div
           onClick={() => setOffDayOpen(false)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 960, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '100%', maxWidth: '440px', maxHeight: '85vh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}
+            style={{ width: '100%', maxWidth: '440px', maxHeight: '85dvh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px 20px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '14px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>Agency Off-Days & Half-Days</span>
@@ -1621,7 +1625,8 @@ export default function DeliveryHub() {
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

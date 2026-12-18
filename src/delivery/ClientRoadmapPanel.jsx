@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   CheckCircle2,
@@ -1002,15 +1003,15 @@ export default function ClientRoadmapPanel({
       )}
 
       {/* ADD / EDIT MILESTONE MODAL */}
-      {milestoneModal && (
+      {milestoneModal && createPortal(
         <div
           onClick={() => setMilestoneModal(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(3px)', zIndex: 970, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.52)', backdropFilter: 'blur(3px)', zIndex: 10070, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveMilestone}
-            style={{ width: '100%', maxWidth: '430px', background: '#FFFFFF', borderRadius: '20px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+            style={{ width: '100%', maxWidth: '430px', maxHeight: '85dvh', overflowY: 'auto', background: '#FFFFFF', borderRadius: '20px', padding: '20px 20px calc(24px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: '12px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
@@ -1083,7 +1084,8 @@ export default function ClientRoadmapPanel({
               {milestoneModal.mode === 'add' ? 'Add Milestone' : 'Save Changes'}
             </button>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, addDoc, updateDoc, doc, deleteDoc } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -374,9 +375,9 @@ const CalendarView = () => {
         </div>
 
         {/* Selected Day Agenda Bottom Sheet */}
-        {selectedDayItems && (
-          <div onClick={() => { setSelectedDayItems(null); setExpandedDayKey(null); }} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', zIndex: 800, display: 'flex', alignItems: 'flex-end' }}>
-            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxHeight: '86vh', backgroundColor: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 36px rgba(15,23,42,0.18)' }}>
+        {selectedDayItems && createPortal(
+          <div onClick={() => { setSelectedDayItems(null); setExpandedDayKey(null); }} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(3px)', zIndex: 10050, display: 'flex', alignItems: 'flex-end' }}>
+            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxHeight: '85dvh', backgroundColor: '#F2F2F7', borderRadius: '22px 22px 0 0', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 -10px 36px rgba(15,23,42,0.18)' }}>
               
               {/* Drag Handle + Header (Swipe down to close) */}
               <div
@@ -414,7 +415,7 @@ const CalendarView = () => {
                 </div>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px 28px' }}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px calc(40px + env(safe-area-inset-bottom))' }}>
                 {selectedDayItems.items.length === 0 ? (
                   <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', padding: '32px 20px', textAlign: 'center', color: '#64748B', fontSize: '14px', fontWeight: 600 }}>
                     No {viewMode === 'deadlines' ? 'tasks' : 'events'} scheduled for this day.
@@ -540,7 +541,8 @@ const CalendarView = () => {
                 )}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         {/* Create/Edit Modal Bottom Sheet */}
