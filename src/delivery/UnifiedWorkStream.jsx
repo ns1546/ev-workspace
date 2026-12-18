@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import {
@@ -87,12 +87,17 @@ export default function UnifiedWorkStream({
   showSearch = false,
   showFilters = false,
   onCloseFilters,
+  initialUserFilter = '',
 }) {
   const [statusTab, setStatusTab] = useState('todo'); // todo | late | unassigned | done
   const [typeFilter, setTypeFilter] = useState('all'); // all | package | extra | task
   const [searchQuery, setSearchQuery] = useState('');
   const [filterClient, setFilterClient] = useState('');
-  const [filterUser, setFilterUser] = useState('');
+  const [filterUser, setFilterUser] = useState(initialUserFilter || '');
+
+  useEffect(() => {
+    if (initialUserFilter) setFilterUser(initialUserFilter);
+  }, [initialUserFilter]);
 
   // Unified Detail Sheet state
   const [activeItem, setActiveItem] = useState(null); // { kind: 'task'|'deliverable', id }
@@ -697,50 +702,65 @@ export default function UnifiedWorkStream({
         </div>
       )}
 
-      {/* 4 Crystal-Clear Status Tabs (Active | Unassigned | Late | Done) */}
-      <div style={{ padding: '2px 12px 6px', display: 'flex', gap: '6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', flexShrink: 0 }}>
-        {[
-          { key: 'todo', label: 'Active', count: counts.todo, activeBg: '#0066CC' },
-          ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, activeBg: '#D97706' }] : []),
-          { key: 'late', label: 'Late', count: counts.late, activeBg: '#DC2626' },
-          { key: 'done', label: 'Done', count: counts.done, activeBg: '#059669' },
-        ].map((t) => {
-          const active = statusTab === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setStatusTab(t.key)}
-              style={{
-                flexShrink: 0,
-                height: '34px',
-                padding: '0 12px',
-                borderRadius: '999px',
-                border: active ? 'none' : '1px solid rgba(15,23,42,0.08)',
-                background: active ? t.activeBg : '#FFFFFF',
-                color: active ? '#FFFFFF' : '#334155',
-                fontSize: '12.5px',
-                fontWeight: 800,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                cursor: 'pointer',
-              }}
-            >
-              <span>{t.label}</span>
-              <span style={{ opacity: active ? 0.9 : 0.65, fontSize: '11.5px' }}>{t.count}</span>
-            </button>
-          );
-        })}
+      {/* Executive 4-Stat Interactive KPI Strip (Replaces messy pill rows!) */}
+      <div style={{ padding: '2px 12px 6px', flexShrink: 0 }}>
+        <div
+          style={{
+            background: '#FFFFFF',
+            borderRadius: '16px',
+            padding: '5px',
+            border: '1px solid rgba(15,23,42,0.06)',
+            boxShadow: '0 2px 8px rgba(15,23,42,0.04)',
+            display: 'grid',
+            gridTemplateColumns: canSeeAllTasks ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)',
+            gap: '4px',
+          }}
+        >
+          {[
+            { key: 'todo', label: 'Active', count: counts.todo, color: '#0066CC', bg: '#EFF6FF' },
+            ...(canSeeAllTasks ? [{ key: 'unassigned', label: 'Unassigned', count: counts.unassigned, color: '#D97706', bg: '#FFFBEB' }] : []),
+            { key: 'late', label: 'Late', count: counts.late, color: '#DC2626', bg: '#FEF2F2' },
+            { key: 'done', label: 'Done', count: counts.done, color: '#059669', bg: '#ECFDF5' },
+          ].map((t) => {
+            const active = statusTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setStatusTab(t.key)}
+                style={{
+                  padding: '8px 4px',
+                  borderRadius: '12px',
+                  border: active ? `1.5px solid ${t.color}40` : '1.5px solid transparent',
+                  background: active ? t.bg : 'transparent',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '1px',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <span style={{ fontSize: '17px', fontWeight: 900, color: active ? t.color : '#0F172A', lineHeight: 1.15 }}>
+                  {t.count}
+                </span>
+                <span style={{ fontSize: '10.5px', fontWeight: 700, color: active ? t.color : '#64748B', letterSpacing: '0.01em' }}>
+                  {t.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Compact Type Filter + Month Strip */}
-      <div style={{ padding: '0 12px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', scrollbarWidth: 'none' }}>
+      {/* Minimal 1-Line Type Tabs + Month Switcher */}
+      <div style={{ padding: '0 14px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none' }}>
           {[
             { key: 'all', label: 'All' },
-            { key: 'package', label: '📦 Package' },
-            { key: 'extra', label: '⚡ Extra' },
+            { key: 'package', label: 'Package' },
+            { key: 'extra', label: 'Extra' },
             { key: 'task', label: 'Quick' },
           ].map((f) => {
             const active = typeFilter === f.key;
@@ -751,13 +771,13 @@ export default function UnifiedWorkStream({
                 onClick={() => setTypeFilter(f.key)}
                 style={{
                   flexShrink: 0,
-                  padding: '4px 9px',
-                  borderRadius: '8px',
-                  border: active ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.07)',
-                  background: active ? '#EFF6FF' : '#FFFFFF',
-                  color: active ? '#0066CC' : '#64748B',
-                  fontSize: '11.5px',
-                  fontWeight: 700,
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: active ? '#0F172A' : 'transparent',
+                  color: active ? '#FFFFFF' : '#64748B',
+                  fontSize: '12px',
+                  fontWeight: active ? 800 : 700,
                   cursor: 'pointer',
                 }}
               >
@@ -767,38 +787,27 @@ export default function UnifiedWorkStream({
           })}
         </div>
 
-        {/* Compact Month Cycle + Sync (1-line, zero bulk) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+        {/* Sleek Month Cycle Control */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: '#FFFFFF', padding: '2px 4px', borderRadius: '999px', border: '1px solid rgba(15,23,42,0.07)', flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => setCycle(getPrevCycle(cycle))}
             aria-label="Prev month"
-            style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            style={{ width: 22, height: 22, borderRadius: '50%', border: 'none', background: 'transparent', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
           >
             <ChevronLeft size={13} />
           </button>
-          <span style={{ fontSize: '11px', fontWeight: 800, color: '#334155', minWidth: '58px', textAlign: 'center' }}>
+          <span style={{ fontSize: '11px', fontWeight: 800, color: '#0F172A', minWidth: '48px', textAlign: 'center' }}>
             {formatCycleLabel(cycle).replace(/(\w{3})\w*\s+20(\d{2})/, '$1 $2')}
           </span>
           <button
             type="button"
             onClick={() => setCycle(getNextCycle(cycle))}
             aria-label="Next month"
-            style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(15,23,42,0.08)', background: '#FFFFFF', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            style={{ width: 22, height: 22, borderRadius: '50%', border: 'none', background: 'transparent', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
           >
             <ChevronRight size={13} />
           </button>
-          {canSeeAllTasks && onSyncMonth && (
-            <button
-              type="button"
-              onClick={onSyncMonth}
-              disabled={syncing}
-              title="Sync monthly client packages"
-              style={{ width: 24, height: 24, borderRadius: 7, border: '1px solid rgba(0,102,204,0.2)', background: '#EFF6FF', color: '#0066CC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-            >
-              <RefreshCw size={12} className={syncing ? 'spin' : ''} />
-            </button>
-          )}
         </div>
       </div>
 
@@ -847,6 +856,18 @@ export default function UnifiedWorkStream({
             const groupKey = `${item.clientId || ''}__${String(item.raw?.serviceName || '').trim().toLowerCase()}`;
             const groupUnassignedCount = item.kind === 'deliverable' ? (unassignedGroupCounts[groupKey] || 0) : 0;
 
+            const accentBar = item.isDone
+              ? '#10B981'
+              : item.isPendingVerify
+              ? '#7C3AED'
+              : item.isLate
+              ? '#DC2626'
+              : item.badgeType === 'extra'
+              ? '#F97316'
+              : item.badgeType === 'package'
+              ? '#0066CC'
+              : '#64748B';
+
             return (
               <div
                 key={`${item.kind}_${item.id}`}
@@ -854,14 +875,12 @@ export default function UnifiedWorkStream({
                 style={{
                   background: '#FFFFFF',
                   borderRadius: '16px',
-                  padding: '13px 14px',
-                  boxShadow: '0 1px 4px rgba(15,23,42,0.06)',
+                  padding: '13px 14px 13px 17px',
+                  boxShadow: `inset 4px 0 0 ${accentBar}, 0 2px 8px rgba(15,23,42,0.05)`,
                   border: item.isPendingVerify
-                    ? '1.5px solid #7C3AED'
+                    ? '1px solid #C4B5FD'
                     : item.reopenReason
-                    ? '1.5px solid #F59E0B'
-                    : item.badgeType === 'extra' && !item.isDone
-                    ? '1.5px solid #FDBA74'
+                    ? '1px solid #FCD34D'
                     : '1px solid rgba(15,23,42,0.06)',
                   display: 'flex',
                   flexDirection: 'column',

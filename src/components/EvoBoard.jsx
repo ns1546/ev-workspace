@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, addDoc, query, where } from 'firebase/firestore';
-import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw } from 'lucide-react';
+import { CheckSquare, Clock, AlertCircle, CheckCircle, Users as UsersIcon, Filter, Search, Edit, ListTodo, Plus, X, Calendar, LayoutGrid, List, Briefcase, ArrowUp, ArrowDown, Send, Bell, Link2, Trash2, ChevronRight, ChevronLeft, ChevronDown, Menu, Sparkles, Layers, Lightbulb, Flag, ExternalLink, RotateCcw, RefreshCw } from 'lucide-react';
 import DeliveryHub from './DeliveryHub';
 import UnifiedWorkStream from '../delivery/UnifiedWorkStream';
 import { formatCycle } from '../delivery/engine';
@@ -43,57 +43,218 @@ const EvoBoard = () => {
   const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
 
   const EVO_SECTIONS = useMemo(() => [
-    { key: 'Tasks', label: 'Work', icon: ListTodo, color: '#0066CC' },
-    { key: 'Clients Pace', label: 'Clients', icon: Layers, color: '#7C3AED' },
-    { key: 'Roadmaps', label: 'Roadmaps', icon: Flag, color: '#0EA5E9' },
-    { key: 'Idea Vault', label: 'Ideas', icon: Lightbulb, color: '#F59E0B' },
+    { key: 'Tasks', label: 'All Work', desc: 'Tasks, packages & extra work', icon: ListTodo, color: '#0066CC', bg: '#EFF6FF' },
+    { key: 'Team Status', label: 'Team Load', desc: 'Who is busy & active load', icon: UsersIcon, color: '#059669', bg: '#ECFDF5' },
+    { key: 'Clients Pace', label: 'Clients Pace', desc: 'Monthly delivery progress', icon: Layers, color: '#7C3AED', bg: '#F5F3FF' },
+    { key: 'Pipeline', label: 'Stage Pipeline', desc: 'Track step-by-step stages', icon: LayoutGrid, color: '#2563EB', bg: '#EFF6FF' },
+    { key: 'Roadmaps', label: 'Roadmaps', desc: 'Client plans & milestones', icon: Flag, color: '#0EA5E9', bg: '#F0F9FF' },
+    { key: 'Idea Vault', label: 'Idea Vault', desc: 'Future ideas & briefs', icon: Lightbulb, color: '#D97706', bg: '#FFFBEB' },
+    { key: 'Client Services', label: 'Client Services', desc: 'All package & extra services', icon: Briefcase, color: '#EA580C', bg: '#FFF7ED' },
   ], []);
 
+  const currentSectionMeta = useMemo(
+    () => EVO_SECTIONS.find((s) => s.key === activeEngineTab) || EVO_SECTIONS[0],
+    [EVO_SECTIONS, activeEngineTab]
+  );
+
   const renderSectionSwitcher = (rightControls = null) => {
+    const ActiveIcon = currentSectionMeta.icon;
     return (
-      <div style={{ padding: isMobile ? '6px 12px 4px' : '0 0 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', flex: 1, minWidth: 0 }}>
-          {EVO_SECTIONS.map((sec) => {
-            const Icon = sec.icon;
-            const active = activeEngineTab === sec.key;
-            return (
-              <button
-                key={sec.key}
-                type="button"
-                onClick={() => {
-                  setActiveEngineTab(sec.key);
-                  setCurrentPage(1);
-                }}
+      <>
+        <div
+          style={{
+            padding: isMobile ? '8px 12px 6px' : '0 0 12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexShrink: 0,
+          }}
+        >
+          {/* Single Sleek Section Switcher Pill -> Opens 7-Section Hub Sheet */}
+          <button
+            type="button"
+            onClick={() => setSectionMenuOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '9px',
+              padding: '6px 12px 6px 7px',
+              borderRadius: '14px',
+              border: '1px solid rgba(15,23,42,0.08)',
+              background: '#FFFFFF',
+              boxShadow: '0 1px 3px rgba(15,23,42,0.05)',
+              cursor: 'pointer',
+              minWidth: 0,
+              maxWidth: '72%',
+            }}
+          >
+            <span
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: '9px',
+                background: currentSectionMeta.bg,
+                color: currentSectionMeta.color,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <ActiveIcon size={15} />
+            </span>
+            <div style={{ textAlign: 'left', minWidth: 0 }}>
+              <div
                 style={{
-                  flexShrink: 0,
-                  height: '34px',
-                  padding: '0 11px',
-                  borderRadius: '10px',
-                  border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.08)',
-                  background: active ? sec.color : '#FFFFFF',
-                  color: active ? '#FFFFFF' : '#334155',
-                  fontSize: '12px',
+                  fontSize: '14px',
                   fontWeight: 800,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  cursor: 'pointer',
+                  color: '#0F172A',
+                  lineHeight: 1.15,
                   whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }}
               >
-                <Icon size={13} />
-                <span>{sec.label}</span>
-              </button>
-            );
-          })}
+                {currentSectionMeta.label}
+              </div>
+              <div
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  color: '#64748B',
+                  lineHeight: 1.15,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                Tap to switch view
+              </div>
+            </div>
+            <ChevronDown size={15} color="#64748B" style={{ flexShrink: 0, marginLeft: '2px' }} />
+          </button>
+
+          {rightControls && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              {rightControls}
+            </div>
+          )}
         </div>
 
-        {rightControls && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-            {rightControls}
-          </div>
-        )}
-      </div>
+        {/* 7-Section EvoBoard Hub Bottom Sheet (Portaled above Nova) */}
+        {sectionMenuOpen &&
+          createPortal(
+            <div
+              onClick={() => setSectionMenuOpen(false)}
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(15,23,42,0.52)',
+                backdropFilter: 'blur(4px)',
+                zIndex: 10100,
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: '100%',
+                  maxWidth: '520px',
+                  background: '#F2F2F7',
+                  borderRadius: '24px 24px 0 0',
+                  overflow: 'hidden',
+                  boxShadow: '0 -12px 42px rgba(15,23,42,0.26)',
+                }}
+              >
+                <div style={{ background: '#FFFFFF', padding: '10px 16px 12px', borderBottom: '0.5px solid #E2E8F0' }}>
+                  <div style={{ width: 38, height: 4, borderRadius: 99, background: '#CBD5E1', margin: '0 auto 10px' }} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>EvoBoard Views</div>
+                      <div style={{ fontSize: '12px', color: '#64748B' }}>Switch between work, team, clients &amp; planning</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSectionMenuOpen(false)}
+                      style={{ width: 32, height: 32, borderRadius: '50%', border: 'none', background: '#F1F5F9', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    padding: '12px 14px calc(30px + env(safe-area-inset-bottom))',
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '9px',
+                    maxHeight: '72dvh',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {EVO_SECTIONS.map((sec) => {
+                    const Icon = sec.icon;
+                    const active = activeEngineTab === sec.key;
+                    return (
+                      <button
+                        key={sec.key}
+                        type="button"
+                        onClick={() => {
+                          setActiveEngineTab(sec.key);
+                          setCurrentPage(1);
+                          setSectionMenuOpen(false);
+                        }}
+                        style={{
+                          textAlign: 'left',
+                          padding: '12px',
+                          borderRadius: '16px',
+                          border: active ? `1.5px solid ${sec.color}` : '1px solid rgba(15,23,42,0.06)',
+                          background: active ? '#FFFFFF' : '#FFFFFF',
+                          boxShadow: active ? `0 4px 14px ${sec.color}22` : '0 1px 3px rgba(15,23,42,0.04)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: '11px',
+                              background: sec.bg,
+                              color: sec.color,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon size={17} />
+                          </span>
+                          {active && (
+                            <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: sec.bg, color: sec.color }}>
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{sec.label}</div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>{sec.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
+      </>
     );
   };
   
@@ -834,6 +995,156 @@ const EvoBoard = () => {
     );
   }
 
+  // Mobile Team Load View
+  if (isMobile && activeEngineTab === 'Team Status') {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const filteredUsers = users.filter((u) =>
+      !teamSearch.trim() ||
+      `${u.name || ''} ${u.role || ''} ${u.email || ''}`.toLowerCase().includes(teamSearch.trim().toLowerCase())
+    );
+    return (
+      <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
+        {renderSectionSwitcher()}
+        <div style={{ padding: '4px 12px 8px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#FFFFFF', borderRadius: '12px', padding: '0 12px', height: '38px', border: '1px solid rgba(15,23,42,0.07)' }}>
+            <Search size={15} color="#94A3B8" />
+            <input
+              type="text"
+              value={teamSearch}
+              onChange={(e) => setTeamSearch(e.target.value)}
+              placeholder="Search team member..."
+              style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: '13.5px' }}
+            />
+          </div>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '2px 12px 104px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {filteredUsers.map((u) => {
+            const activeRegular = tasks.filter((t) => t.type !== 'delivery_stage' && t.assigneeId === u.id && !isDoneTask(t));
+            const activeStages = deliverables.filter((d) => {
+              if (d.status === 'published' || d.status === 'skipped') return false;
+              const st = (d.stages || []).find((s) => s.key === d.currentStage);
+              return st && st.ownerId === u.id;
+            });
+            const lateRegular = activeRegular.filter((t) => t.dueDate && todayStr > t.dueDate).length;
+            const lateStages = activeStages.filter((d) => {
+              const st = (d.stages || []).find((s) => s.key === d.currentStage);
+              return st?.dueDate && todayStr > st.dueDate;
+            }).length;
+            const totalActive = activeRegular.length + activeStages.length;
+            const totalLate = lateRegular + lateStages;
+            return (
+              <div key={u.id} style={{ background: '#FFFFFF', borderRadius: '16px', padding: '13px 14px', border: '1px solid rgba(15,23,42,0.06)', boxShadow: '0 1px 4px rgba(15,23,42,0.04)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div style={{ width: 38, height: 38, borderRadius: '12px', background: 'linear-gradient(135deg, #0066CC, #3B82F6)', color: '#FFFFFF', fontSize: '15px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      {(u.name || u.email || '?').charAt(0).toUpperCase()}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name || u.email}</div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>{u.role || 'Team Member'}</div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
+                    <span style={{ padding: '4px 9px', borderRadius: '999px', background: '#EFF6FF', color: '#0066CC', fontSize: '11.5px', fontWeight: 800 }}>
+                      {totalActive} Active
+                    </span>
+                    {totalLate > 0 && (
+                      <span style={{ padding: '4px 9px', borderRadius: '999px', background: '#FEF2F2', color: '#DC2626', fontSize: '11.5px', fontWeight: 800 }}>
+                        {totalLate} Late
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '7px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterUser(u.id);
+                      setActiveEngineTab('Tasks');
+                    }}
+                    style={{ flex: 1, padding: '8px', borderRadius: '10px', border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#0066CC', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    View Work ({totalActive})
+                  </button>
+                  {canSeeAllTasks && (
+                    <button
+                      type="button"
+                      onClick={() => sendReminder(u.id)}
+                      style={{ padding: '8px 12px', borderRadius: '10px', border: 'none', background: '#F5F3FF', color: '#7C3AED', fontSize: '12px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                    >
+                      <Bell size={13} /> Remind
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {mobileToast && <div className="eb-toast">{mobileToast}</div>}
+      </div>
+    );
+  }
+
+  // Mobile Client Services Directory View
+  if (isMobile && activeEngineTab === 'Client Services') {
+    const q = serviceSearch.trim().toLowerCase();
+    const activeClients = clients.filter((c) => c.status !== 'Closed' && c.status !== 'Dead');
+    const grouped = activeClients
+      .map((c) => {
+        const svcs = allServices.filter((s) => s.clientId === c.id && (!q || `${c.name} ${s.name}`.toLowerCase().includes(q)));
+        return { client: c, services: svcs };
+      })
+      .filter((g) => g.services.length > 0);
+    return (
+      <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
+        {renderSectionSwitcher()}
+        <div style={{ padding: '4px 12px 8px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#FFFFFF', borderRadius: '12px', padding: '0 12px', height: '38px', border: '1px solid rgba(15,23,42,0.07)' }}>
+            <Search size={15} color="#94A3B8" />
+            <input
+              type="text"
+              value={serviceSearch}
+              onChange={(e) => setServiceSearch(e.target.value)}
+              placeholder="Search client or service..."
+              style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: '13.5px' }}
+            />
+          </div>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '2px 12px 104px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {grouped.length === 0 ? (
+            <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '32px 16px', textAlign: 'center', color: '#64748B', fontSize: '13.5px' }}>
+              No matching client services found.
+            </div>
+          ) : (
+            grouped.map(({ client, services }) => (
+              <div key={client.id} style={{ background: '#FFFFFF', borderRadius: '16px', padding: '13px 14px', border: '1px solid rgba(15,23,42,0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0066CC' }}>{client.name}</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {services.map((s) => (
+                    <span
+                      key={s.id}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '10px',
+                        background: s.isAddOn ? '#FFF7ED' : '#F8FAFC',
+                        border: s.isAddOn ? '1px solid #FDBA74' : '1px solid #E2E8F0',
+                        color: s.isAddOn ? '#C2410C' : '#1E293B',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {s.isAddOn ? '⚡ ' : '📦 '}{s.name} × {s.quantity}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (isMobile && activeEngineTab === 'Tasks') {
     return (
       <div className="mob-page" style={{ paddingBottom: 0, display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#F2F2F7' }}>
@@ -844,10 +1155,10 @@ const EvoBoard = () => {
               onClick={() => setShowMobileSearch((v) => !v)}
               aria-label="Search work"
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                border: showMobileSearch ? '1px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
+                width: 36,
+                height: 36,
+                borderRadius: 12,
+                border: showMobileSearch ? '1.5px solid #0066CC' : '1px solid rgba(15,23,42,0.08)',
                 background: showMobileSearch ? '#EFF6FF' : '#FFFFFF',
                 color: showMobileSearch ? '#0066CC' : '#334155',
                 display: 'inline-flex',
@@ -856,16 +1167,16 @@ const EvoBoard = () => {
                 cursor: 'pointer',
               }}
             >
-              <Search size={15} />
+              <Search size={16} />
             </button>
             <button
               type="button"
               onClick={() => setIsMobileFilterOpen(true)}
               aria-label="Filter work"
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
+                width: 36,
+                height: 36,
+                borderRadius: 12,
                 border: '1px solid rgba(15,23,42,0.08)',
                 background: '#FFFFFF',
                 color: '#334155',
@@ -875,8 +1186,30 @@ const EvoBoard = () => {
                 cursor: 'pointer',
               }}
             >
-              <Filter size={15} />
+              <Filter size={16} />
             </button>
+            {canSeeAllTasks && (
+              <button
+                type="button"
+                onClick={handleSyncMonthDeliverables}
+                disabled={syncingMonth}
+                aria-label="Sync monthly packages"
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  border: '1px solid rgba(0,102,204,0.2)',
+                  background: '#EFF6FF',
+                  color: '#0066CC',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={15} className={syncingMonth ? 'spin' : ''} />
+              </button>
+            )}
           </>
         )}
 
@@ -901,6 +1234,7 @@ const EvoBoard = () => {
           showSearch={showMobileSearch}
           showFilters={isMobileFilterOpen}
           onCloseFilters={() => setIsMobileFilterOpen(false)}
+          initialUserFilter={filterUser}
         />
 
         {mobileToast && <div className="eb-toast">{mobileToast}</div>}
