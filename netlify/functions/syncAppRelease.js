@@ -47,6 +47,22 @@ export const handler = async (event) => {
       publishedBy: 'Evorise Release Engine',
     };
     await db.collection('system').doc('appRelease').set(payload, { merge: true });
+    // Also record in workspace notifications so every user sees it in their Notifications bell
+    const notifId = `release_v${String(RELEASE_MANIFEST.latestVersion).replace(/\./g, '_')}`;
+    await db.collection('notifications').doc(notifId).set(
+      {
+        title: `Evorise Workspace v${RELEASE_MANIFEST.latestVersion} Available`,
+        body: 'New update ready for Android, iOS & Web — tap Upgrade in Home or Settings.',
+        type: 'announcement',
+        module: 'settings',
+        targetUid: 'all',
+        readBy: [],
+        deletedBy: [],
+        createdAt: new Date(),
+        createdBy: 'system',
+      },
+      { merge: true }
+    );
     return { statusCode: 200, headers, body: JSON.stringify({ ok: true, release: payload }) };
   } catch (error) {
     console.error('syncAppRelease error:', error);

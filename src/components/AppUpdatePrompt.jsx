@@ -6,7 +6,7 @@ import { DownloadCloud, CheckCircle2, Sparkles, X, RefreshCw, AlertTriangle } fr
 
 const DISMISS_KEY = 'evorise_dismissed_update_version';
 
-export default function AppUpdatePrompt({ userData }) {
+export default function AppUpdatePrompt({ userData, activeMenu = 'dashboard' }) {
   const [release, setRelease] = useState(null);
   const [open, setOpen] = useState(false);
   const [manualCheck, setManualCheck] = useState(false);
@@ -62,12 +62,75 @@ export default function AppUpdatePrompt({ userData }) {
     };
   }, []);
 
-  if (!open || !userData) return null;
+  if (!userData) return null;
 
   const hasUpdate = release?.latestVersion && compareVersions(release.latestVersion, APP_VERSION) > 0;
   const isForced =
     Boolean(release?.forceUpdate) ||
     (release?.minRequiredVersion && compareVersions(release.minRequiredVersion, APP_VERSION) > 0);
+
+  // Persistent sleek Homepage Update Pill when user has an older version (even if modal was dismissed)
+  if (!open) {
+    if (!hasUpdate || activeMenu !== 'dashboard') return null;
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          left: '14px',
+          right: '14px',
+          bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
+          zIndex: 9990,
+          maxWidth: '460px',
+          margin: '0 auto',
+          background: 'linear-gradient(135deg, #1A73E8, #0B57D0)',
+          color: '#FFFFFF',
+          borderRadius: '16px',
+          padding: '11px 14px',
+          boxShadow: '0 8px 24px rgba(26,115,232,0.34)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <DownloadCloud size={18} color="#FFFFFF" />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '13.5px', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Update Available · v{release.latestVersion}
+            </div>
+            <div style={{ fontSize: '11.5px', opacity: 0.88, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Tap Upgrade to install latest features
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setManualCheck(false);
+            setStatus('idle');
+            setStatusMessage('');
+            setOpen(true);
+          }}
+          style={{
+            border: 'none',
+            borderRadius: '10px',
+            background: '#FFFFFF',
+            color: '#0B57D0',
+            fontSize: '12px',
+            fontWeight: 800,
+            padding: '8px 12px',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          Upgrade
+        </button>
+      </div>
+    );
+  }
 
   const downloadUrl =
     platform === 'ios'

@@ -1278,7 +1278,7 @@ const App = () => {
       <DeviceSyncListener />
       <GlobalHotkeys />
       <InstallAppPrompt />
-      <AppUpdatePrompt userData={userData} />
+      <AppUpdatePrompt userData={userData} activeMenu={activeMenu} />
     </div>
   );
 };
