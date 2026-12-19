@@ -6,6 +6,7 @@ on:
     branches: [ main, master ]
     paths:
       - 'src/**'
+      - 'public/**'
       - 'ios/**'
       - 'package.json'
       - 'capacitor.config.json'
@@ -14,7 +15,7 @@ on:
 jobs:
   build-ios:
     name: Build Evorise Workspace iPhone IPA
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -36,11 +37,21 @@ jobs:
       - name: Sync Capacitor iOS
         run: npx cap sync ios
 
+      - name: Ensure POSIX paths in CapApp-SPM Package.swift
+        run: |
+          if [ -f "ios/App/CapApp-SPM/Package.swift" ]; then
+            sed -i '' 's|\\|/|g' ios/App/CapApp-SPM/Package.swift
+            cat ios/App/CapApp-SPM/Package.swift
+          fi
+
       - name: Install CocoaPods (if Podfile exists)
         run: |
           if [ -f "ios/App/Podfile" ]; then
             cd ios/App && pod install --repo-update
           fi
+
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Build unsigned iOS .app archive
         run: |
@@ -70,9 +81,11 @@ jobs:
 
       - name: Package Evorise-Workspace-unsigned.ipa
         run: |
+          test -d build/Build/Products/Release-iphoneos/App.app
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           zip -r Evorise-Workspace-unsigned.ipa Payload
+          ls -lh Evorise-Workspace-unsigned.ipa
 
       - name: Upload iPhone IPA Artifact
         uses: actions/upload-artifact@v4
