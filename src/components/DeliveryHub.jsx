@@ -1056,6 +1056,7 @@ export default function DeliveryHub({ embedded = false, initialTab = 'today', lo
             currentUser={currentUser}
             userData={userData}
             onToast={showToast}
+            lockedClientId={lockedClientId}
           />
         )}
 

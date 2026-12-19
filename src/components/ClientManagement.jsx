@@ -768,10 +768,22 @@ const ClientManagement = () => {
       ];
 
       return (
-        <div className="mob-page" style={{ background: '#F4F7FB', paddingBottom: 0 }}>
+        <div
+          className="mob-page mob-page--flex-shell"
+          style={{
+            background: '#F4F7FB',
+            paddingBottom: 0,
+            height: 'calc(100dvh - 118px)',
+            minHeight: 'calc(100dvh - 118px)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            margin: '-8px -8px 0',
+          }}
+        >
           {/* Compact Google M3 Top Context Bar */}
           <div style={{
-            padding: '10px 14px',
+            padding: '8px 12px',
             display: 'flex',
             alignItems: 'center',
             gap: 10,
@@ -902,7 +914,7 @@ const ClientManagement = () => {
           </div>
 
           {clientDetailTab === 'reports' ? (
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))' }}>
               <ClientMonthlyReportPanel
                 client={activeClient}
                 services={clientServices}
@@ -910,15 +922,15 @@ const ClientManagement = () => {
               />
             </div>
           ) : clientDetailTab === 'tasks' ? (
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(92px + env(safe-area-inset-bottom, 0px))' }}>
               <ClientAllTasksPanel client={activeClient} users={teamUsers} />
             </div>
           ) : clientDetailTab === 'roadmap' ? (
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 10px calc(92px + env(safe-area-inset-bottom, 0px))' }}>
               <DeliveryHub embedded initialTab="roadmaps" lockedClientId={activeClient.id} />
             </div>
           ) : (
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px 120px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '12px 12px calc(92px + env(safe-area-inset-bottom, 0px))', display: 'flex', flexDirection: 'column', gap: 12 }}>
             {isClosedClient && (
               <div style={{ padding: '12px 14px', borderRadius: 16, background: '#FEF2F2', border: '1px solid #FECACA', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <div style={{ minWidth: 0 }}>

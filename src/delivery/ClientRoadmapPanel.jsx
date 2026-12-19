@@ -34,13 +34,14 @@ export default function ClientRoadmapPanel({
   currentUser,
   userData,
   onToast,
+  lockedClientId = null,
 }) {
   const activeClients = useMemo(
     () => clients.filter((c) => c.status !== 'Closed'),
     [clients]
   );
 
-  const [selectedClientId, setSelectedClientId] = useState(activeClients[0]?.id || '');
+  const [selectedClientId, setSelectedClientId] = useState(lockedClientId || activeClients[0]?.id || '');
   const [selectedMonthCycle, setSelectedMonthCycle] = useState(cycle);
   const [roadmap, setRoadmap] = useState(null);
   const [allClientDeliverables, setAllClientDeliverables] = useState([]);
@@ -61,10 +62,12 @@ export default function ClientRoadmapPanel({
   const [kpiTarget, setKpiTarget] = useState('');
 
   useEffect(() => {
-    if (!selectedClientId && activeClients.length > 0) {
+    if (lockedClientId) {
+      setSelectedClientId(lockedClientId);
+    } else if (!selectedClientId && activeClients.length > 0) {
       setSelectedClientId(activeClients[0].id);
     }
-  }, [activeClients, selectedClientId]);
+  }, [activeClients, selectedClientId, lockedClientId]);
 
   useEffect(() => {
     setSelectedMonthCycle(cycle);
