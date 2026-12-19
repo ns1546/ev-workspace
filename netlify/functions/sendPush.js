@@ -105,6 +105,8 @@ export const handler = async (event, context) => {
       return 'evorise_reminders_deadlines';
     })();
 
+    const badgeCount = Math.max(1, parseInt(sanitizedData.badgeCount || sanitizedData.unreadCount || '1', 10) || 1);
+
     const message = {
       notification: {
         title: title || 'Evorise Alert',
@@ -119,6 +121,7 @@ export const handler = async (event, context) => {
           channelId,
           sound: 'default',
           defaultVibrateTimings: true,
+          notificationCount: badgeCount,
         },
       },
       webpush: {
@@ -132,7 +135,7 @@ export const handler = async (event, context) => {
         headers: { 'apns-priority': '10' },
         payload: {
           aps: {
-            badge: 1,
+            badge: badgeCount,
             sound: 'default',
             'content-available': 1,
           }
