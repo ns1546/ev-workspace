@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { db } from '../firebase';
 import { collection, query, onSnapshot, doc, updateDoc, deleteDoc, addDoc, writeBatch, getDocs, where } from 'firebase/firestore';
-import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info, Zap, Settings, Search } from 'lucide-react';
+import { Users, Briefcase, Plus, Target, CheckCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Edit, Trash2, Box, PackageOpen, Check, X, Mail, Phone, Globe, Info, Zap, Settings, Search, ExternalLink, RotateCcw, Archive } from 'lucide-react';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { safeDelete } from '../utils/trashService';
@@ -24,6 +24,7 @@ import DeliveryHub from './DeliveryHub';
 import ClientAllTasksPanel from '../delivery/ClientAllTasksPanel';
 import ClientMonthlyReportPanel from '../delivery/ClientMonthlyReportPanel';
 import MobileBottomSheet from './MobileBottomSheet';
+import HangingActionMenu from './ui/HangingActionMenu';
 import { useLongPressManager } from '../hooks/useLongPress';
 
 const defaultClientForm = { name: '', email: '', phone: '', website: '', details: '', durationMonths: 1, startDate: '', customFields: [] };
@@ -678,42 +679,225 @@ const ClientManagement = () => {
 
   // ── MOBILE RENDER ──────────────────────────────────────────────
   if (isMobile) {
-    // Active client detail view
+    // Active client detail view — Google Material 3 Intelligent UI
     if (activeClient) {
-      const completedWorkflows = clientWorkflows.filter(w => w.isDone).length;
-      const progressPercent = clientWorkflows.length === 0 ? 0 : Math.round((completedWorkflows / clientWorkflows.length) * 100);
+      const initials = String(activeClient.name || 'CL')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() || '')
+        .join('') || 'CL';
+      const isClosedClient = activeClient.status === 'Closed' || activeClient.status === 'Dead';
+      const durationNum = parseInt(activeClient.durationMonths, 10) || 0;
+      const durationLabel = durationNum > 0 ? `${durationNum} ${durationNum === 1 ? 'month' : 'months'}` : 'Flexible';
+      const cleanWebsiteHost = (() => {
+        if (!activeClient.website) return '';
+        try {
+          const u = new URL(activeClient.website.startsWith('http') ? activeClient.website : `https://${activeClient.website}`);
+          return u.hostname.replace(/^www\./, '');
+        } catch {
+          return String(activeClient.website).replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+        }
+      })();
+      const websiteHref = activeClient.website
+        ? (activeClient.website.startsWith('http') ? activeClient.website : `https://${activeClient.website}`)
+        : '';
+
+      // Live delivery intelligence across all services for current cycle
+      const totalPlannedQty = clientServices.reduce((acc, s) => {
+        const qtyNum = Math.max(1, parseInt(s.quantity, 10) || 1);
+        const matching = clientDeliverables.filter(
+          (d) => d.serviceId === s.id || String(d.serviceName || '').toLowerCase() === String(s.name || '').toLowerCase()
+        );
+        return acc + Math.max(qtyNum, matching.length);
+      }, 0);
+      const totalDeliveredQty = clientServices.reduce((acc, s) => {
+        const matching = clientDeliverables.filter(
+          (d) => d.serviceId === s.id || String(d.serviceName || '').toLowerCase() === String(s.name || '').toLowerCase()
+        );
+        return acc + matching.filter((d) => d.status === 'published').length;
+      }, 0);
+      const overallPct = totalPlannedQty > 0 ? Math.min(100, Math.round((totalDeliveredQty / totalPlannedQty) * 100)) : 0;
+      const packageCount = clientServices.filter((s) => !s.isAddOn).length;
+      const extraCount = clientServices.filter((s) => Boolean(s.isAddOn)).length;
+
+      const clientActionItems = [
+        {
+          id: 'import-pkg',
+          label: 'Import Package',
+          icon: <PackageOpen size={17} />,
+          color: '#1A73E8',
+          onClick: () => { setIsAssignPackageModalOpen(true); setSelectedPackageToAssign(null); },
+        },
+        {
+          id: 'edit-client',
+          label: 'Edit Client',
+          icon: <Edit size={17} />,
+          color: '#0F172A',
+          onClick: () => {
+            setClientForm({ ...defaultClientForm, ...activeClient, customFields: activeClient.customFields || [] });
+            setEditingClientId(activeClient.id);
+            setIsClientModalOpen(true);
+          },
+        },
+        isClosedClient
+          ? {
+              id: 'reopen-client',
+              label: 'Reopen Client',
+              icon: <RotateCcw size={17} />,
+              color: '#059669',
+              onClick: async () => {
+                await updateDoc(doc(db, 'clients', activeClient.id), { status: 'Active', reopenedAt: Date.now() });
+                setActiveClient({ ...activeClient, status: 'Active' });
+              },
+            }
+          : {
+              id: 'close-client',
+              label: 'Close Client',
+              icon: <Archive size={17} />,
+              color: '#D97706',
+              onClick: () => { setCloseReason(''); setCloseModalClient(activeClient); },
+            },
+        {
+          id: 'delete-client',
+          label: 'Delete Client',
+          icon: <Trash2 size={17} />,
+          color: '#DC2626',
+          onClick: () => setClientToDelete(activeClient),
+        },
+      ];
+
       return (
-        <div className="mob-page" style={{ background:'#F2F2F7', paddingBottom:0 }}>
-          {/* Header */}
-          <div style={{ padding:'12px 16px 8px', display:'flex', alignItems:'center', gap:12, background:'#FFFFFF', flexShrink:0, borderBottom:'0.5px solid #E5E5EA' }}>
-            <button onClick={() => { setActiveClient(null); setClientDetailTab('overview'); }} style={{ background:'none', border:'none', cursor:'pointer', color:'#007AFF', display:'flex', alignItems:'center', gap:4, fontSize:15, fontWeight:600 }}>
-              <ChevronLeft size={20} /> Clients
+        <div className="mob-page" style={{ background: '#F4F7FB', paddingBottom: 0 }}>
+          {/* Compact Google M3 Top Context Bar */}
+          <div style={{
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            background: '#FFFFFF',
+            flexShrink: 0,
+            borderBottom: '1px solid rgba(15,23,42,0.06)',
+          }}>
+            <button
+              type="button"
+              onClick={() => { setActiveClient(null); setClientDetailTab('overview'); }}
+              aria-label="Back to Clients"
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 11,
+                border: 'none',
+                background: '#F1F5F9',
+                color: '#0F172A',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <ChevronLeft size={19} />
             </button>
-            <div style={{ flex:1, minWidth: 0 }}>
-              <div style={{ fontSize:17, fontWeight:800, color:'#0F172A', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{activeClient.name}</div>
-              <div style={{ fontSize:12, color:'#64748B', fontWeight:600 }}>{activeClient.status} · {activeClient.startDate}</div>
+            <div style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              background: isClosedClient
+                ? 'linear-gradient(135deg, #94A3B8, #64748B)'
+                : 'linear-gradient(135deg, #1A73E8, #4285F4)',
+              color: '#FFFFFF',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 13.5,
+              fontWeight: 800,
+              letterSpacing: '0.02em',
+              flexShrink: 0,
+              boxShadow: '0 2px 8px rgba(26,115,232,0.22)',
+            }}>
+              {initials}
             </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 15.5, fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', letterSpacing: '-0.01em' }}>
+                {activeClient.name}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: isClosedClient ? '#DC2626' : '#059669',
+                }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: isClosedClient ? '#DC2626' : '#10B981' }} />
+                  {activeClient.status || 'Active'}
+                </span>
+                {activeClient.startDate && (
+                  <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>
+                    · {activeClient.startDate}
+                  </span>
+                )}
+              </div>
+            </div>
+            <HangingActionMenu items={clientActionItems} />
           </div>
 
-          {/* Client Detail 4-Tab Switcher: Services | Reports | Work | Roadmap */}
-          <div style={{ padding: '8px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}>
-            <div className="evo-seg-bar" style={{ margin: 0 }}>
+          {/* Google M3 Pill Tab Bar: Services | Reports | Work | Roadmap */}
+          <div style={{ padding: '8px 14px 10px', background: '#FFFFFF', borderBottom: '1px solid rgba(15,23,42,0.06)', flexShrink: 0 }}>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: 4,
+              background: '#EEF2F8',
+              padding: 4,
+              borderRadius: 14,
+            }}>
               {[
-                { key: 'overview', label: 'Services' },
+                { key: 'overview', label: `Services`, count: clientServices.length },
                 { key: 'reports', label: 'Reports' },
                 { key: 'tasks', label: 'Work' },
                 { key: 'roadmap', label: 'Roadmap' },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  className={`evo-seg-btn ${clientDetailTab === t.key ? 'active' : ''}`}
-                  onClick={() => setClientDetailTab(t.key)}
-                  style={{ fontSize: '12px', padding: '7px 4px' }}
-                >
-                  {t.label}
-                </button>
-              ))}
+              ].map((t) => {
+                const isActive = clientDetailTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setClientDetailTab(t.key)}
+                    style={{
+                      border: 'none',
+                      borderRadius: 10,
+                      padding: '7px 4px',
+                      fontSize: 12,
+                      fontWeight: isActive ? 800 : 600,
+                      background: isActive ? '#FFFFFF' : 'transparent',
+                      color: isActive ? '#1A73E8' : '#475569',
+                      boxShadow: isActive ? '0 1px 4px rgba(15,23,42,0.08)' : 'none',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <span>{t.label}</span>
+                    {typeof t.count === 'number' && t.count > 0 && (
+                      <span style={{
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: '1px 5px',
+                        borderRadius: 999,
+                        background: isActive ? 'rgba(26,115,232,0.12)' : 'rgba(15,23,42,0.08)',
+                        color: isActive ? '#1A73E8' : '#475569',
+                      }}>
+                        {t.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -734,57 +918,165 @@ const ClientManagement = () => {
               <DeliveryHub embedded initialTab="roadmaps" lockedClientId={activeClient.id} />
             </div>
           ) : (
-          <>
-          <div style={{ flex:1, overflowY:'auto', paddingBottom:120 }}>
-            {(activeClient.status === 'Closed' || activeClient.status === 'Dead') && (
-              <div style={{ margin: '12px 16px 0', padding: '12px 14px', borderRadius: 14, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.22)' }}>
-                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Closed Client Record (Preserved)
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px 14px 120px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {isClosedClient && (
+              <div style={{ padding: '12px 14px', borderRadius: 16, background: '#FEF2F2', border: '1px solid #FECACA', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Closed Client Record
+                  </div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#7F1D1D', marginTop: 2 }}>
+                    {activeClient.closedAt ? new Date(activeClient.closedAt).toLocaleDateString() : 'Archived'}
+                    {activeClient.closedReason ? ` · ${activeClient.closedReason}` : ''}
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#0F172A', marginTop: 3 }}>
-                  Closed: {activeClient.closedAt ? new Date(activeClient.closedAt).toLocaleDateString() : 'Archived'}
-                  {activeClient.closedReason ? ` · ${activeClient.closedReason}` : ''}
-                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateDoc(doc(db, 'clients', activeClient.id), { status: 'Active', reopenedAt: Date.now() });
+                    setActiveClient({ ...activeClient, status: 'Active' });
+                  }}
+                  style={{ border: 'none', borderRadius: 10, background: '#059669', color: '#FFFFFF', fontSize: 12, fontWeight: 700, padding: '7px 12px', cursor: 'pointer', flexShrink: 0 }}
+                >
+                  Reopen
+                </button>
               </div>
             )}
-            {/* Contact info */}
-            <p className="mob-sec-hdr" style={{ paddingTop:12 }}>Contact Info</p>
-            <div className="mob-group">
-              {activeClient.email && (
-                <div className="mob-form-row">
-                  <span className="mob-form-label">Email</span>
-                  <a href={`mailto:${activeClient.email}`} style={{ fontSize: 14, color: '#0066CC', fontWeight: 600, textDecoration: 'none' }}>{activeClient.email}</a>
+
+            {/* Intelligent Client Health & Context Card (Google M3 Tonal Surface) */}
+            <div style={{
+              background: '#FFFFFF',
+              borderRadius: 20,
+              padding: '14px 15px',
+              border: '1px solid rgba(15,23,42,0.06)',
+              boxShadow: '0 2px 10px rgba(15,23,42,0.04)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}>
+              {/* 3-Metric Intelligence Strip */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                <div
+                  onClick={() => setClientDetailTab('reports')}
+                  style={{ background: '#F0F6FF', borderRadius: 14, padding: '10px 10px', cursor: 'pointer' }}
+                >
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>This Month</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#1A73E8', marginTop: 2, letterSpacing: '-0.02em' }}>
+                    {totalDeliveredQty}<span style={{ fontSize: 12, color: '#64748B', fontWeight: 700 }}>/{totalPlannedQty}</span>
+                  </div>
+                  <div style={{ height: 4, borderRadius: 999, background: 'rgba(26,115,232,0.16)', marginTop: 6, overflow: 'hidden' }}>
+                    <div style={{ width: `${overallPct}%`, height: '100%', background: '#1A73E8', borderRadius: 999 }} />
+                  </div>
+                </div>
+
+                <div style={{ background: '#F8FAFC', borderRadius: 14, padding: '10px 10px' }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>Services</div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0F172A', marginTop: 2, letterSpacing: '-0.02em' }}>
+                    {clientServices.length}
+                  </div>
+                  <div style={{ fontSize: 10.5, fontWeight: 600, color: '#64748B', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {packageCount} pkg · {extraCount} extra
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => setClientDetailTab('reports')}
+                  style={{ background: '#F0FDF4', borderRadius: 14, padding: '10px 10px', cursor: 'pointer' }}
+                >
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>Contract</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: '#059669', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {durationLabel}
+                  </div>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#059669', marginTop: 3 }}>
+                    Cycle &amp; Renew →
+                  </div>
+                </div>
+              </div>
+
+              {/* Clean Quick-Contact Chips (No Raw Overflowing URLs!) */}
+              {(cleanWebsiteHost || activeClient.phone || activeClient.email) && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                  {cleanWebsiteHost && (
+                    <a
+                      href={websiteHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '7px 11px',
+                        borderRadius: 999,
+                        background: '#F1F5F9',
+                        color: '#1A73E8',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                        maxWidth: '100%',
+                      }}
+                    >
+                      <Globe size={13} style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cleanWebsiteHost}</span>
+                      <ExternalLink size={11} style={{ flexShrink: 0, opacity: 0.7 }} />
+                    </a>
+                  )}
+                  {activeClient.phone && (
+                    <a
+                      href={`tel:${activeClient.phone}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '7px 11px',
+                        borderRadius: 999,
+                        background: '#ECFDF5',
+                        color: '#047857',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      <Phone size={13} />
+                      <span>{activeClient.phone}</span>
+                    </a>
+                  )}
+                  {activeClient.email && (
+                    <a
+                      href={`mailto:${activeClient.email}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '7px 11px',
+                        borderRadius: 999,
+                        background: '#EFF6FF',
+                        color: '#1D4ED8',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        textDecoration: 'none',
+                        maxWidth: '100%',
+                      }}
+                    >
+                      <Mail size={13} style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeClient.email}</span>
+                    </a>
+                  )}
                 </div>
               )}
-              {activeClient.phone && (
-                <div className="mob-form-row">
-                  <span className="mob-form-label">Phone</span>
-                  <a href={`tel:${activeClient.phone}`} style={{ fontSize: 14, color: '#0066CC', fontWeight: 600, textDecoration: 'none' }}>{activeClient.phone}</a>
-                </div>
-              )}
-              {activeClient.durationMonths && (
-                <div className="mob-form-row">
-                  <span className="mob-form-label">Duration</span>
-                  <span style={{ fontSize: 14, color: '#3C3C43' }}>{activeClient.durationMonths} months</span>
-                </div>
-              )}
-              {activeClient.website && (
-                <div className="mob-form-row" style={{ borderBottom: activeClient.details ? undefined : 'none' }}><span className="mob-form-label">Website</span><a href={activeClient.website} target="_blank" rel="noreferrer" style={{ fontSize:14, color:'#007AFF' }}>{activeClient.website}</a></div>
-              )}
+
               {activeClient.details && (
-                <div className="mob-form-row" style={{ borderBottom: 'none', alignItems: 'flex-start' }}>
-                  <span className="mob-form-label">Notes</span>
-                  <span style={{ fontSize: 13.5, color: '#334155', textAlign: 'right', maxWidth: '65%' }}>{activeClient.details}</span>
+                <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.45, background: '#F8FAFC', padding: '9px 11px', borderRadius: 12 }}>
+                  {activeClient.details}
                 </div>
               )}
             </div>
 
-            {/* Services — Highlighted Package vs Extra Services with Live Monthly Tracking */}
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'16px 16px 8px', gap: 8 }}>
-              <p className="mob-sec-hdr" style={{ padding:0, margin:0 }}>
-                Services ({clientServices.length})
-              </p>
-              <div style={{ display: 'flex', gap: '6px' }}>
+            {/* Services Section Header + Clean Pill Actions */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 2px 0', gap: 8 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Active Services ({clientServices.length})
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   onClick={() => {
@@ -793,7 +1085,20 @@ const ClientManagement = () => {
                     setExpandedStageIdx(null);
                     setIsServiceModalOpen(true);
                   }}
-                  style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', color: '#0066CC', fontSize: 12, fontWeight: 800, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  style={{
+                    background: '#1A73E8',
+                    border: 'none',
+                    color: '#FFFFFF',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: '7px 11px',
+                    borderRadius: 999,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    boxShadow: '0 2px 6px rgba(26,115,232,0.22)',
+                  }}
                 >
                   <Plus size={13} /> Package
                 </button>
@@ -805,7 +1110,19 @@ const ClientManagement = () => {
                     setExpandedStageIdx(null);
                     setIsServiceModalOpen(true);
                   }}
-                  style={{ background: '#FFF7ED', border: '1px solid #FED7AA', color: '#EA580C', fontSize: 12, fontWeight: 800, padding: '6px 10px', borderRadius: 9, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  style={{
+                    background: '#FFF7ED',
+                    border: '1px solid #FDBA74',
+                    color: '#C2410C',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: '7px 11px',
+                    borderRadius: 999,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
                 >
                   <Zap size={13} /> Extra
                 </button>
@@ -813,11 +1130,11 @@ const ClientManagement = () => {
             </div>
 
             {clientServices.length === 0 ? (
-              <div style={{ margin: '0 16px', padding: '18px 14px', borderRadius: 14, background: '#FFFFFF', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                No services assigned yet. Import a Package or tap <strong>+ Package</strong> / <strong>+ Extra</strong> above.
+              <div style={{ padding: '24px 16px', borderRadius: 20, background: '#FFFFFF', textAlign: 'center', color: '#64748B', fontSize: 13.5, border: '1px dashed #CBD5E1' }}>
+                No services assigned yet. Tap <strong>+ Package</strong>, <strong>+ Extra</strong>, or <strong>Import Package</strong> below.
               </div>
             ) : (
-              <div style={{ padding: '0 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {clientServices.map((svc) => {
                   const isExtra = Boolean(svc.isAddOn);
                   const qtyNum = Math.max(1, parseInt(svc.quantity, 10) || 1);
@@ -835,105 +1152,129 @@ const ClientManagement = () => {
                   const stageCount = Array.isArray(svc.customStages) && svc.customStages.length > 0
                     ? svc.customStages.length
                     : (resolvedWf?.stages?.length || 0);
+                  const isComplete = doneCount >= totalTracked;
 
                   return (
                     <div
                       key={svc.id}
                       style={{
                         background: '#FFFFFF',
-                        borderRadius: '16px',
-                        padding: '13px 14px',
-                        border: isExtra ? '1.5px solid #FDBA74' : '1px solid rgba(15,23,42,0.07)',
-                        boxShadow: isExtra ? '0 2px 10px rgba(234,88,12,0.08)' : '0 1px 4px rgba(15,23,42,0.04)',
+                        borderRadius: 18,
+                        padding: '14px 15px',
+                        border: isExtra ? '1px solid #FDBA74' : '1px solid rgba(15,23,42,0.07)',
+                        boxShadow: '0 2px 8px rgba(15,23,42,0.04)',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '8px',
+                        gap: 10,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                      {/* Top row: Service name + Qty pill */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                          <div style={{ fontSize: 15.5, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.01em' }}>
+                            {svc.name}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
                             <span style={{
-                              fontSize: '10.5px',
-                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
                               padding: '2px 8px',
-                              borderRadius: '999px',
+                              borderRadius: 999,
                               background: isExtra ? '#FFF7ED' : '#EFF6FF',
-                              color: isExtra ? '#EA580C' : '#0066CC',
+                              color: isExtra ? '#C2410C' : '#1A73E8',
                             }}>
-                              {isExtra ? '⚡ Extra Service' : '📦 Package'}
+                              {isExtra ? <Zap size={10} /> : <Box size={10} />}
+                              {isExtra ? 'Extra' : 'Package'}
                             </span>
-                            <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: '#F1F5F9', color: '#475569' }}>
-                              {svc.cadence === 'one_time' ? 'One-Time' : 'Monthly'}
-                            </span>
-                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B' }}>
-                              {stageCount} steps
+                            <span style={{ fontSize: 11, fontWeight: 600, color: '#64748B' }}>
+                              {svc.cadence === 'one_time' ? 'One-Time' : 'Monthly'} · {stageCount} {stageCount === 1 ? 'step' : 'steps'}
                             </span>
                           </div>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>{svc.name}</div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                          {!isExtra && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setClientDetailTab('reports');
-                              }}
-                              style={{ background: '#FFF7ED', border: '1px solid #FDBA74', color: '#EA580C', cursor: 'pointer', fontSize: 11.5, fontWeight: 800, padding: '5px 8px', borderRadius: 8 }}
-                            >
-                              + Extra
-                            </button>
-                          )}
+                        <div style={{
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          background: isComplete ? '#ECFDF5' : '#F1F5F9',
+                          color: isComplete ? '#059669' : '#0F172A',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          flexShrink: 0,
+                        }}>
+                          {doneCount}/{totalTracked}
+                        </div>
+                      </div>
+
+                      {/* Clean Google M3 Progress Track */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div style={{ height: 6, borderRadius: 999, background: '#EEF2F8', overflow: 'hidden' }}>
+                          <div style={{
+                            width: `${pct}%`,
+                            height: '100%',
+                            background: isComplete ? '#10B981' : isExtra ? '#F97316' : '#1A73E8',
+                            borderRadius: 999,
+                            transition: 'width 0.3s ease',
+                          }} />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: '#64748B', fontWeight: 600 }}>
+                          <span>{isComplete ? 'All delivered this month' : `${totalTracked - doneCount} remaining this month`}</span>
+                          <span>{pct}%</span>
+                        </div>
+                      </div>
+
+                      {/* Clean Bottom Action Strip inside card */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, paddingTop: 6, borderTop: '1px solid #F1F5F9' }}>
+                        {!isExtra && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setServiceForms([{ ...svc, isAddOn: Boolean(svc.isAddOn), cadence: svc.cadence || 'monthly' }]);
-                              setEditingServiceId(svc.id);
-                              setExpandedStageIdx(null);
-                              setIsServiceModalOpen(true);
+                              setClientDetailTab('reports');
                             }}
-                            style={{ background: '#EFF6FF', border: 'none', color: '#0066CC', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 10px', borderRadius: 8 }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              if (await confirm(`Remove "${svc.name}"?`)) {
-                                await deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id));
-                                cleanupRemovedServiceDeliverables(activeClient.id, svc.id, formatCycle(new Date())).catch(() => {});
-                              }
+                            style={{
+                              background: '#FFF7ED',
+                              border: 'none',
+                              color: '#C2410C',
+                              cursor: 'pointer',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              padding: '6px 10px',
+                              borderRadius: 10,
+                              marginRight: 'auto',
                             }}
-                            style={{ background: '#FEF2F2', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 9px', borderRadius: 8 }}
                           >
-                            Del
+                            + Extra Qty
                           </button>
-                        </div>
-                      </div>
-
-                      {/* Live Monthly Delivery Progress Bar */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
-                          <span style={{ fontWeight: 700, color: doneCount >= totalTracked ? '#059669' : '#334155' }}>
-                            {doneCount} / {totalTracked} delivered this month
-                          </span>
-                          <span style={{ fontWeight: 800, color: isExtra ? '#EA580C' : '#0066CC' }}>
-                            Qty: {svc.quantity}
-                          </span>
-                        </div>
-                        <div style={{ height: '6px', borderRadius: '999px', background: '#F1F5F9', overflow: 'hidden' }}>
-                          <div style={{
-                            width: `${pct}%`,
-                            height: '100%',
-                            background: doneCount >= totalTracked ? '#10B981' : isExtra ? '#F97316' : '#0066CC',
-                            borderRadius: '999px',
-                            transition: 'width 0.3s ease',
-                          }} />
-                        </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setServiceForms([{ ...svc, isAddOn: Boolean(svc.isAddOn), cadence: svc.cadence || 'monthly' }]);
+                            setEditingServiceId(svc.id);
+                            setExpandedStageIdx(null);
+                            setIsServiceModalOpen(true);
+                          }}
+                          style={{ background: '#F1F5F9', border: 'none', color: '#0F172A', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 12px', borderRadius: 10 }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            if (await confirm(`Remove "${svc.name}"?`)) {
+                              await deleteDoc(doc(db, `clients/${activeClient.id}/services`, svc.id));
+                              cleanupRemovedServiceDeliverables(activeClient.id, svc.id, formatCycle(new Date())).catch(() => {});
+                            }
+                          }}
+                          style={{ background: '#FEF2F2', border: 'none', color: '#DC2626', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: '6px 10px', borderRadius: 10 }}
+                        >
+                          Remove
+                        </button>
                       </div>
                     </div>
                   );
@@ -941,46 +1282,29 @@ const ClientManagement = () => {
               </div>
             )}
 
-            <div className="mob-spacer-lg" />
-          </div>
-
-          {/* Client action buttons */}
-          <div style={{ padding:'0 16px 24px', display:'flex', flexDirection:'column', gap:8 }}>
-            <button onClick={() => { setIsAssignPackageModalOpen(true); setSelectedPackageToAssign(null); }}
-              className="mob-btn mob-btn--blue" style={{ width:'100%' }}>
-              <PackageOpen size={18}/> Import Package
+            {/* Inline Quick Action Card (Inside Scroll Flow — Never Overlaps Content!) */}
+            <button
+              type="button"
+              onClick={() => { setIsAssignPackageModalOpen(true); setSelectedPackageToAssign(null); }}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                padding: '13px 16px',
+                borderRadius: 16,
+                border: '1.5px dashed rgba(26,115,232,0.35)',
+                background: 'rgba(26,115,232,0.06)',
+                color: '#1A73E8',
+                fontSize: 13.5,
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              <PackageOpen size={17} /> Import Package Template
             </button>
-            <div style={{ display:'flex', gap:8 }}>
-              <button onClick={() => { setClientForm({...defaultClientForm,...activeClient,customFields:activeClient.customFields||[]}); setEditingClientId(activeClient.id); setIsClientModalOpen(true); }}
-                className="mob-btn mob-btn--ghost" style={{ flex:1 }}>
-                <Edit size={18}/> Edit Client
-              </button>
-              {activeClient.status === 'Closed' || activeClient.status === 'Dead' ? (
-                <button
-                  onClick={async () => {
-                    await updateDoc(doc(db, 'clients', activeClient.id), { status: 'Active', reopenedAt: Date.now() });
-                    setActiveClient({ ...activeClient, status: 'Active' });
-                  }}
-                  className="mob-btn mob-btn--green"
-                  style={{ flex: 1 }}
-                >
-                  Reopen Client
-                </button>
-              ) : (
-                <button
-                  onClick={() => { setCloseReason(''); setCloseModalClient(activeClient); }}
-                  style={{ background:'rgba(245,158,11,0.14)', border:'none', color:'#B45309', borderRadius:12, padding:'12px 16px', fontWeight:700, fontSize:14, cursor:'pointer', flex: 1 }}
-                >
-                  Close Client
-                </button>
-              )}
-              <button onClick={() => setClientToDelete(activeClient)}
-                style={{ background:'rgba(255,59,48,0.1)', border:'none', color:'#FF3B30', borderRadius:12, padding:'12px 16px', fontWeight:600, fontSize:15, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:6, flexShrink:0 }}>
-                <Trash2 size={18}/>
-              </button>
-            </div>
           </div>
-          </>
           )}
 
           {/* Close Client Sheet (Native Drag-to-Close, No × Button) */}
