@@ -264,9 +264,18 @@ export const NotificationProvider = ({ children }) => {
       navigator.vibrate([100, 50, 100]); // Vibrate 100ms, pause 50ms, vibrate 100ms
     }
 
-    // Removed native System Notifications entirely so that all notifications
-    // show up exactly like "real app notifications" (via our GlobalToastOverlay)
-    // without the browser chrome branding on desktop.
+    // On Desktop / Web browsers, fire real OS notification so alerts arrive even when tab is minimized or inactive
+    if (!isNativeKotlinApp() && !Capacitor.isNativePlatform() && typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(notif.title || 'Evorise Workspace', {
+            body: notif.body || 'You have a new update.',
+            icon: '/ev_logo.png',
+            tag: notif.id || undefined,
+          });
+        } catch { /* ignore */ }
+      }
+    }
 
     // Check if Dynamic Island is mounted and enabled
     const islandEl = document.getElementById('dynamic-island');

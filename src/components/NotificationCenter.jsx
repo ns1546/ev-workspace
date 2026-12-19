@@ -6,6 +6,7 @@ import Pagination from './Pagination';
 import MobileExpandableText from './MobileExpandableText';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { isNativeKotlinApp, openNativePowerLab, getNativeShieldHealth } from '../utils/nativeAlertBridge';
+import { isUserAdmin, canEditPage } from '../utils/permissions';
 
 const TYPE_CONFIG = {
   info:     { color: '#0b57d0', bg: 'rgba(11,87,208,0.08)',   icon: <Info size={16}/>,          label: 'Info'    },
@@ -18,7 +19,8 @@ const TYPE_CONFIG = {
 };
 
 const NotificationCenter = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, userData } = useAuth();
+  const canBroadcast = isUserAdmin(userData) || canEditPage(userData, 'notifications');
   const isMobile = useIsMobile();
   const {
     notifications, unreadCount, badges,
@@ -338,10 +340,12 @@ const NotificationCenter = () => {
           )}
         </div>
 
-        {/* Compose FAB */}
-        <button className="mobile-fab" aria-label="New Alert" onClick={() => setComposeOpen(true)}>
-          <Send size={24} color="#FFFFFF" />
-        </button>
+        {/* Compose FAB (Admin / Permitted Broadcast Only) */}
+        {canBroadcast && (
+          <button className="mobile-fab" aria-label="New Alert" onClick={() => setComposeOpen(true)}>
+            <Send size={24} color="#FFFFFF" />
+          </button>
+        )}
 
         {/* ── Compose Modal ────────────────────────────────────────────────────── */}
         {composeOpen && (
@@ -420,9 +424,11 @@ const NotificationCenter = () => {
               <CheckCheck size={16}/> Read All
             </button>
           )}
-          <button onClick={() => setComposeOpen(true)} style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '10px 18px', background: 'linear-gradient(135deg, #0b57d0, #1a73e8)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 600, fontSize: '14px', boxShadow: '0 4px 12px rgba(11,87,208,0.3)' }}>
-            <Send size={16}/> Send Notification
-          </button>
+          {canBroadcast && (
+            <button onClick={() => setComposeOpen(true)} style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '10px 18px', background: 'linear-gradient(135deg, #0b57d0, #1a73e8)', color: 'white', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: 600, fontSize: '14px', boxShadow: '0 4px 12px rgba(11,87,208,0.3)' }}>
+              <Send size={16}/> Send Notification
+            </button>
+          )}
         </div>
       </div>
 

@@ -26,6 +26,7 @@ const EvoBoard = () => {
   const isAdmin = userData?.role === 'Admin' || userData?.role === 'Partner' || userData?.role === 'Administrator';
   const roleLower = (userData?.role || '').toLowerCase();
   const canSeeAllTasks = isAdmin || roleLower === 'manager' || roleLower === 'lead' || canEditPage(userData, 'evoboard');
+  const canManageWork = isAdmin || canEditPage(userData, 'evoboard');
   const isMobile = useIsMobile();
   const { sendNotification, notifications = [], markAsRead, markModuleAsRead } = useNotifications();
   const evoUnreadAlerts = useMemo(
@@ -42,17 +43,26 @@ const EvoBoard = () => {
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [showBoardHealth, setShowBoardHealth] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
-  const [activeStatusTab, setActiveStatusTab] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 900 ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
+  const [activeStatusTab, setActiveStatusTab] = useState(() => (!canSeeAllTasks || (typeof window !== 'undefined' && window.innerWidth <= 900) ? 'Assigned' : 'Unassigned')); // Total, Unassigned, Assigned, Monthly, Done, Missed
 
-  const EVO_SECTIONS = useMemo(() => [
-    { key: 'Tasks', label: 'All Work', desc: 'Tasks, packages & extra work', icon: ListTodo, color: '#0066CC', bg: '#EFF6FF' },
-    { key: 'Team Status', label: 'Team Load', desc: 'Who is busy & active load', icon: UsersIcon, color: '#059669', bg: '#ECFDF5' },
-    { key: 'Clients Pace', label: 'Clients Pace', desc: 'Monthly delivery progress', icon: Layers, color: '#7C3AED', bg: '#F5F3FF' },
-    { key: 'Pipeline', label: 'Stage Pipeline', desc: 'Track step-by-step stages', icon: LayoutGrid, color: '#2563EB', bg: '#EFF6FF' },
-    { key: 'Roadmaps', label: 'Roadmaps', desc: 'Client plans & milestones', icon: Flag, color: '#0EA5E9', bg: '#F0F9FF' },
-    { key: 'Idea Vault', label: 'Idea Vault', desc: 'Future ideas & briefs', icon: Lightbulb, color: '#D97706', bg: '#FFFBEB' },
-    { key: 'Client Services', label: 'Client Services', desc: 'All package & extra services', icon: Briefcase, color: '#EA580C', bg: '#FFF7ED' },
-  ], []);
+  useEffect(() => {
+    if (!canSeeAllTasks && activeStatusTab === 'Unassigned') {
+      setActiveStatusTab('Assigned');
+    }
+  }, [canSeeAllTasks, activeStatusTab]);
+
+  const EVO_SECTIONS = useMemo(() => {
+    const all = [
+      { key: 'Tasks', label: 'All Work', desc: 'Tasks, packages & extra work', icon: ListTodo, color: '#0066CC', bg: '#EFF6FF' },
+      { key: 'Team Status', label: 'Team Load', desc: 'Who is busy & active load', icon: UsersIcon, color: '#059669', bg: '#ECFDF5', adminOnly: true },
+      { key: 'Clients Pace', label: 'Clients Pace', desc: 'Monthly delivery progress', icon: Layers, color: '#7C3AED', bg: '#F5F3FF', adminOnly: true },
+      { key: 'Pipeline', label: 'Stage Pipeline', desc: 'Track step-by-step stages', icon: LayoutGrid, color: '#2563EB', bg: '#EFF6FF' },
+      { key: 'Roadmaps', label: 'Roadmaps', desc: 'Client plans & milestones', icon: Flag, color: '#0EA5E9', bg: '#F0F9FF' },
+      { key: 'Idea Vault', label: 'Idea Vault', desc: 'Future ideas & briefs', icon: Lightbulb, color: '#D97706', bg: '#FFFBEB' },
+      { key: 'Client Services', label: 'Client Services', desc: 'All package & extra services', icon: Briefcase, color: '#EA580C', bg: '#FFF7ED', adminOnly: true },
+    ];
+    return canSeeAllTasks ? all : all.filter((s) => !s.adminOnly);
+  }, [canSeeAllTasks]);
 
   const currentSectionMeta = useMemo(
     () => EVO_SECTIONS.find((s) => s.key === activeEngineTab) || EVO_SECTIONS[0],
@@ -1341,12 +1351,16 @@ const EvoBoard = () => {
             <p style={{ color: 'var(--text-secondary)', margin: '4px 0 0 0', fontSize: '14px' }}>Advanced Task & Team Operations Center.</p>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
-             <div style={{ display: 'flex', background: 'var(--bg-matte)', borderRadius: '12px', padding: '4px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)' }}>
-                <button onClick={() => setActiveEngineTab('Tasks')} style={{ background: activeEngineTab === 'Tasks' ? 'white' : 'transparent', color: activeEngineTab === 'Tasks' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Tasks' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><ListTodo size={16}/> Tasks</button>
-                <button onClick={() => setActiveEngineTab('Team Status')} style={{ background: activeEngineTab === 'Team Status' ? 'white' : 'transparent', color: activeEngineTab === 'Team Status' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Team Status' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><UsersIcon size={16}/> Team Status</button>
-                <button onClick={() => setActiveEngineTab('Client Services')} style={{ background: activeEngineTab === 'Client Services' ? 'white' : 'transparent', color: activeEngineTab === 'Client Services' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Client Services' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><Briefcase size={16}/> Services</button>
-             </div>
-             <button onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))} style={{ background: 'var(--color-ocean-blue)', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 15px rgba(0,102,204,0.3)', transition: 'transform 0.1s' }} onMouseDown={e=>e.currentTarget.style.transform='scale(0.95)'} onMouseUp={e=>e.currentTarget.style.transform='scale(1)'}><Plus size={18}/> Give Work</button>
+             {canSeeAllTasks && (
+               <div style={{ display: 'flex', background: 'var(--bg-matte)', borderRadius: '12px', padding: '4px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)' }}>
+                  <button onClick={() => setActiveEngineTab('Tasks')} style={{ background: activeEngineTab === 'Tasks' ? 'white' : 'transparent', color: activeEngineTab === 'Tasks' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Tasks' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><ListTodo size={16}/> Tasks</button>
+                  <button onClick={() => setActiveEngineTab('Team Status')} style={{ background: activeEngineTab === 'Team Status' ? 'white' : 'transparent', color: activeEngineTab === 'Team Status' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Team Status' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><UsersIcon size={16}/> Team Status</button>
+                  <button onClick={() => setActiveEngineTab('Client Services')} style={{ background: activeEngineTab === 'Client Services' ? 'white' : 'transparent', color: activeEngineTab === 'Client Services' ? 'var(--color-ocean-blue)' : 'var(--text-secondary)', border: 'none', padding: '8px 20px', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, boxShadow: activeEngineTab === 'Client Services' ? '0 2px 8px rgba(0,102,204,0.15)' : 'none', transition: 'all 0.2s' }}><Briefcase size={16}/> Services</button>
+               </div>
+             )}
+             {canManageWork && (
+               <button onClick={() => window.dispatchEvent(new CustomEvent('open-give-work'))} style={{ background: 'var(--color-ocean-blue)', color: 'white', border: 'none', padding: '10px 24px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 15px rgba(0,102,204,0.3)', transition: 'transform 0.1s' }} onMouseDown={e=>e.currentTarget.style.transform='scale(0.95)'} onMouseUp={e=>e.currentTarget.style.transform='scale(1)'}><Plus size={18}/> Give Work</button>
+             )}
           </div>
         </div>
       )}
@@ -1365,10 +1379,12 @@ const EvoBoard = () => {
               <option value="">All Clients</option>
               {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)} className="matte-3d-inset" style={{ padding: '10px 16px', border: 'none', borderRadius: '10px', fontSize: '13px', outline: 'none', fontWeight: 500, color: 'var(--text-primary)' }}>
-              <option value="">All Assignees</option>
-              {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
+            {canSeeAllTasks && (
+              <select value={filterUser} onChange={(e) => setFilterUser(e.target.value)} className="matte-3d-inset" style={{ padding: '10px 16px', border: 'none', borderRadius: '10px', fontSize: '13px', outline: 'none', fontWeight: 500, color: 'var(--text-primary)' }}>
+                <option value="">All Assignees</option>
+                {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            )}
             <select value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)} className="matte-3d-inset" style={{ padding: '10px 16px', border: 'none', borderRadius: '10px', fontSize: '13px', outline: 'none', fontWeight: 500, color: 'var(--text-primary)' }}>
               <option value="">All Priorities</option>
               <option value="High">High</option>
@@ -1379,7 +1395,7 @@ const EvoBoard = () => {
 
           {/* STATUS TABS */}
           <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '4px', flexShrink: 0 }}>
-            {['Total', 'Unassigned', 'Assigned', 'Done', 'Missed'].map(tab => (
+            {(canSeeAllTasks ? ['Total', 'Unassigned', 'Assigned', 'Done', 'Missed'] : ['Total', 'Assigned', 'Done', 'Missed']).map(tab => (
               <button key={tab} onClick={() => setActiveStatusTab(tab)} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: activeStatusTab === tab ? 'var(--color-ocean-blue)' : 'white', color: activeStatusTab === tab ? 'white' : 'var(--text-secondary)', border: `1px solid ${activeStatusTab === tab ? 'transparent' : 'var(--glass-border)'}`, padding: '10px 24px', borderRadius: '12px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: activeStatusTab === tab ? '0 4px 12px rgba(0,102,204,0.2)' : 'none', transition: 'all 0.2s' }}>
                 {tab}
                 <span style={{ background: activeStatusTab === tab ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)', color: activeStatusTab === tab ? 'white' : 'var(--text-primary)', padding: '2px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: 800 }}>
