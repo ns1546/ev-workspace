@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { db, messaging } from '../firebase';
+import { auth, db, messaging } from '../firebase';
 import { collection, onSnapshot, addDoc, updateDoc, setDoc, doc, query, where, orderBy, limit, serverTimestamp, writeBatch, arrayUnion } from 'firebase/firestore';
 import { getToken } from 'firebase/messaging';
 import { useAuth } from './AuthContext';
@@ -111,8 +111,7 @@ export const NotificationProvider = ({ children }) => {
     let removeNativeTokenListener = null;
     const tokenTimers = [];
     if (isNativeKotlinApp()) {
-      // Bridge Android native FCM token through the AUTHENTICATED WebView Firestore SDK
-      // (guarantees request.auth != null passes firestore.rules even for Google Sign-In users!)
+      // 1. Bridge Android native FCM token through the AUTHENTICATED WebView Firestore SDK
       const persistNativeToken = (tok) => {
         if (!tok || typeof tok !== 'string') return;
         setDoc(doc(db, 'users', currentUser.uid), {
@@ -135,6 +134,35 @@ export const NotificationProvider = ({ children }) => {
       pullNativeToken();
       tokenTimers.push(setTimeout(pullNativeToken, 1500));
       tokenTimers.push(setTimeout(pullNativeToken, 4500));
+
+      // 2. Authenticate native Kotlin FirebaseAuth via signed Custom Token so EvoriseAlertForegroundService
+      // maintains a live WhatsApp/Messenger-style Firestore socket even on phones where Google FCM is offline!
+      const syncNativeFirebaseAuth = async () => {
+        try {
+          if (window.EvoriseNative?.isNativeFirebaseAuthed?.()) return;
+          const fbUser = auth.currentUser;
+          if (!fbUser || typeof fbUser.getIdToken !== 'function') return;
+          const idToken = await fbUser.getIdToken();
+          if (!idToken) return;
+          const res = await fetch('https://evorise-workspace.netlify.app/.netlify/functions/mintCustomToken', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ idToken }),
+          });
+          if (!res.ok) return;
+          const data = await res.json().catch(() => ({}));
+          if (data?.customToken) {
+            window.EvoriseNative?.syncNativeCustomToken?.(data.customToken);
+          }
+        } catch (err) {
+          console.warn('Native custom token sync failed', err);
+        }
+      };
+      syncNativeFirebaseAuth();
+      tokenTimers.push(setTimeout(syncNativeFirebaseAuth, 4000));
     } else if (Capacitor.isNativePlatform()) {
       PushNotifications.requestPermissions().then(result => {
         if (result.receive === 'granted') {

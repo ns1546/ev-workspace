@@ -53,9 +53,10 @@ const NotificationCenter = () => {
     setPushTestStatus('Syncing FCM token & testing push...');
     try {
       const nativeTok = window.EvoriseNative?.getFcmToken?.();
+      const testNotifId = `test_${Date.now()}`;
+      const { doc: fsDoc, setDoc: fsSetDoc, arrayUnion: fsArrayUnion, serverTimestamp: fsServerTimestamp } = await import('firebase/firestore');
+      const { db: fsDb } = await import('../firebase');
       if (nativeTok) {
-        const { doc: fsDoc, setDoc: fsSetDoc, arrayUnion: fsArrayUnion } = await import('firebase/firestore');
-        const { db: fsDb } = await import('../firebase');
         await fsSetDoc(fsDoc(fsDb, 'users', currentUser.uid), {
           fcmTokens: fsArrayUnion(nativeTok),
           lastFcmTokenAt: Date.now(),
@@ -63,6 +64,17 @@ const NotificationCenter = () => {
       } else {
         try { window.EvoriseNative?.retryFcmRegistration?.(); } catch { /* ignore */ }
       }
+      // Write a real Firestore notification doc with shared ID so Live Shield delivers instantly even if GMS FCM is offline
+      await fsSetDoc(fsDoc(fsDb, 'notifications', testNotifId), {
+        title: 'Evorise Push Test',
+        body: 'Real background push delivery is active on your phone!',
+        type: 'reminder',
+        module: 'notifications',
+        targetUid: currentUser.uid,
+        readBy: [],
+        deletedBy: [],
+        createdAt: fsServerTimestamp(),
+      });
       const pushUrl = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
         ? 'https://evorise-workspace.netlify.app/.netlify/functions/sendPush'
         : '/.netlify/functions/sendPush';
@@ -73,14 +85,14 @@ const NotificationCenter = () => {
           title: 'Evorise Push Test',
           body: 'Real background push delivery is active on your phone!',
           targetUid: currentUser.uid,
-          data: { type: 'reminder', module: 'notifications', id: `test_${Date.now()}` },
+          data: { type: 'reminder', module: 'notifications', id: testNotifId },
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.successCount > 0) {
-        setPushTestStatus(`Delivered via Google FCM to ${data.successCount} device(s)`);
+        setPushTestStatus(`Dual-Channel Push Sent (Live Shield + Google FCM to ${data.successCount} device(s))`);
       } else if (data.message && data.message.includes('No tokens')) {
-        setPushTestStatus('No FCM token yet — reopen app once and tap Test Push again');
+        setPushTestStatus('Sent via Live Shield (reopen app once for Google FCM)');
       } else {
         setPushTestStatus(data.error || data.message || `Server status ${res.status}`);
       }
@@ -176,7 +188,13 @@ const NotificationCenter = () => {
             >
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0F172A' }}>
-                  Phone Push Status: {pushDiag?.hasFcmToken ? 'FCM Ready' : 'Fallback Watchdog'}
+                  Phone Push Status: {pushDiag?.nativeAuthReady && pushDiag?.hasFcmToken
+                    ? 'Dual-Channel Ready (FCM + Live Shield)'
+                    : pushDiag?.nativeAuthReady
+                      ? 'Live Shield Ready'
+                      : pushDiag?.hasFcmToken
+                        ? 'FCM Ready'
+                        : 'Connecting...'}
                 </div>
                 <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
                   {pushTestStatus || (pushDiag?.fcmError ? `FCM note: ${pushDiag.fcmError}` : 'Tap Test Push to verify closed-app delivery')}
