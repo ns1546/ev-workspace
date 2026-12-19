@@ -200,24 +200,43 @@ const NotificationCenter = () => {
                   {pushTestStatus || (pushDiag?.fcmError ? `FCM note: ${pushDiag.fcmError}` : 'Tap Test Push to verify closed-app delivery')}
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={pushTesting}
-                onClick={handleTestPushMyPhone}
-                style={{
-                  background: '#0066CC',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  borderRadius: 9,
-                  padding: '7px 11px',
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                {pushTesting ? 'Testing...' : 'Test Push'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try { window.EvoriseNative?.openOemAutostartSettings?.(); } catch { /* ignore */ }
+                  }}
+                  style={{
+                    background: 'rgba(15,23,42,0.07)',
+                    color: '#0F172A',
+                    border: 'none',
+                    borderRadius: 9,
+                    padding: '7px 9px',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Autostart
+                </button>
+                <button
+                  type="button"
+                  disabled={pushTesting}
+                  onClick={handleTestPushMyPhone}
+                  style={{
+                    background: '#0066CC',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: 9,
+                    padding: '7px 11px',
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {pushTesting ? 'Testing...' : 'Test Push'}
+                </button>
+              </div>
             </div>
           </div>
         )}
