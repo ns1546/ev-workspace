@@ -24,7 +24,8 @@ const NotificationCenter = () => {
     notifications, unreadCount, badges,
     markAsRead, markAllAsRead,
     deleteNotification, deleteAllNotifications,
-    sendNotification, sendReminder
+    sendNotification, sendReminder,
+    popupsMuted, setPopupsMuted
   } = useNotifications();
 
   const [filter, setFilter] = useState('all');   // 'all' | 'unread' | 'info' | 'warning' | 'reminder'
@@ -73,7 +74,26 @@ const NotificationCenter = () => {
           <div style={{ fontSize: '13px', fontWeight: 700, color: '#64748B' }}>
             {unreadCount > 0 ? `${unreadCount} unread alert${unreadCount > 1 ? 's' : ''}` : 'All alerts caught up'}
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={() => setPopupsMuted(!popupsMuted)}
+              style={{
+                background: popupsMuted ? 'rgba(234,88,12,0.14)' : 'rgba(0,102,204,0.10)',
+                color: popupsMuted ? '#EA580C' : '#0066CC',
+                border: 'none',
+                padding: '7px 10px',
+                borderRadius: '10px',
+                fontSize: '12px',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              {popupsMuted ? <BellOff size={13} /> : <Bell size={13} />}
+              {popupsMuted ? 'Popups Off' : 'Popups On'}
+            </button>
             {unreadCount > 0 && (
               <button onClick={markAllAsRead} style={{ background: 'rgba(19,115,51,0.12)', color: '#137333', border: 'none', padding: '7px 12px', borderRadius: '10px', fontSize: '12px', fontWeight: 700 }}>Read All</button>
             )}

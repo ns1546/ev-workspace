@@ -22,31 +22,8 @@ const DynamicIsland = () => {
     }
   }, [activities.length]);
 
-  // Weather updater (Every 30 minutes)
-  useEffect(() => {
-    const fetchWeather = async () => {
-      try {
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(async (pos) => {
-            const { latitude, longitude } = pos.coords;
-            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`);
-            const data = await res.json();
-            if (data.current_weather) {
-              setWeather({
-                temp: Math.round(data.current_weather.temperature),
-                wind: `${Math.round(data.current_weather.windspeed)} km/h`,
-                rain: '0%', // Simplified
-                location: 'Local',
-              });
-            }
-          });
-        }
-      } catch (e) {}
-    };
-    fetchWeather();
-    const interval = setInterval(fetchWeather, 30 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, []);
+  // Battery-friendly: do NOT poll GPS continuously on launch/every 30m (keeps radio asleep)
+  const seenIslandIdsRef = React.useRef(new Set());
 
   // Global Event Listener for Island Triggers
   useEffect(() => {
@@ -54,6 +31,14 @@ const DynamicIsland = () => {
       const { type, data, action } = e.detail || {};
       
       if (type === 'notification' || type === 'nova-announcement' || type === 'nova-voice-announcement') {
+        if (localStorage.getItem('evo_popups_muted') === 'true') return;
+        const dedupKey = data?.id || `${type}:${data?.title || ''}:${data?.body || ''}`;
+        if (seenIslandIdsRef.current.has(dedupKey)) return;
+        seenIslandIdsRef.current.add(dedupKey);
+        if (seenIslandIdsRef.current.size > 200) {
+          seenIslandIdsRef.current = new Set(Array.from(seenIslandIdsRef.current).slice(-100));
+        }
+
         setIslandState(current => {
           if (current === 'notification' || current === 'nova-announcement' || current === 'nova-voice-announcement') {
             setNotificationQueue(prev => [...prev, { type, data }]);

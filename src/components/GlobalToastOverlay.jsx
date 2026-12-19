@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNotifications } from '../contexts/NotificationContext';
-import { CheckCircle, AlertTriangle, Info, XCircle, Clock, X } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Info, XCircle, Clock, X, BellOff } from 'lucide-react';
 
 const TYPE_CFG = {
   info:     { color: '#0b57d0', bg: '#e8f0fe', border: '#aecbfa', icon: <Info size={16}/> },
@@ -11,7 +11,7 @@ const TYPE_CFG = {
 };
 
 const GlobalToastOverlay = () => {
-  const { toasts, dismissToast, markAsRead } = useNotifications();
+  const { toasts, dismissToast, markAsRead, setPopupsMuted } = useNotifications();
 
   if (toasts.length === 0) return null;
 
@@ -61,9 +61,34 @@ const GlobalToastOverlay = () => {
             <div style={{ flex: 1, minWidth: 0, marginTop: '2px' }}>
               <div style={{ fontSize: '15px', fontWeight: 600, color: '#ffffff', marginBottom: '4px', letterSpacing: '-0.01em' }}>{toast.title}</div>
               <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.7)', lineHeight: '1.4' }}>{toast.body}</div>
-              {toast.module && (
-                <div style={{ fontSize: '11px', fontWeight: 600, color: cfg.color, marginTop: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{toast.module}</div>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                {toast.module && (
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: cfg.color, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{toast.module}</div>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPopupsMuted(true);
+                  }}
+                  style={{
+                    marginLeft: 'auto',
+                    background: 'rgba(255,255,255,0.1)',
+                    border: 'none',
+                    borderRadius: 999,
+                    padding: '3px 9px',
+                    color: 'rgba(255,255,255,0.78)',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <BellOff size={11} /> Stop popups
+                </button>
+              </div>
             </div>
             <button onClick={(e) => { e.stopPropagation(); dismissToast(toast.id); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.4)', padding: '4px', flexShrink: 0, marginTop: '-2px' }}>
               <X size={16}/>

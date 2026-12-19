@@ -22,10 +22,32 @@ export const NotificationProvider = ({ children }) => {
   const [badges, setBadges] = useState({});         // { evoboard: 3, mailbox: 1, ... }
   const [taskBadges, setTaskBadges] = useState({ myday: 0, evoboard: 0 }); // Live task counts
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [popupsMuted, _setPopupsMuted] = useState(() => localStorage.getItem('evo_popups_muted') === 'true');
   const toastQueue = useRef([]);                    // Internal buffer (crash-proof)
   const processingToast = useRef(false);
   const unsubRef = useRef(null);
   const audioCtxRef = useRef(null);
+  const seenNotifIdsRef = useRef((() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('evo_seen_notif_ids') || '[]');
+      return new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+      return new Set();
+    }
+  })());
+
+  const setPopupsMuted = useCallback((muted) => {
+    const next = Boolean(muted);
+    _setPopupsMuted(next);
+    try {
+      localStorage.setItem('evo_popups_muted', next ? 'true' : 'false');
+    } catch { /* ignore */ }
+    if (next) {
+      toastQueue.current = [];
+      setToasts([]);
+      window.dispatchEvent(new CustomEvent('TRIGGER_DYNAMIC_ISLAND', { detail: { type: 'idle' } }));
+    }
+  }, []);
 
   // ─── Real-time Firestore Tasks + Deliverables listener (for Badges) ──────────
   useEffect(() => {
@@ -148,17 +170,30 @@ export const NotificationProvider = ({ children }) => {
       });
       setBadges(newBadges);
 
-      // Detect new notifications (not yet seen) and push to toast queue
+      // Detect brand-new notifications ONCE (strict ID deduplication prevents repeated popups)
       const newOnes = data.filter(n => {
-        if (n.readBy?.includes(currentUser.uid)) return false;
-        // If createdAt is null (pending serverTimestamp), it's definitely brand new locally!
+        if (!n.id || seenNotifIdsRef.current.has(n.id)) return false;
+        if (n.readBy?.includes(currentUser.uid)) {
+          seenNotifIdsRef.current.add(n.id);
+          return false;
+        }
         if (!n.createdAt) return true;
-        // If it's a Firestore Timestamp or JS Date, compare it
         const ts = n.createdAt.toMillis ? n.createdAt.toMillis() : (n.createdAt.getTime ? n.createdAt.getTime() : Date.now());
-        return ts > (Date.now() - 8000);
+        if (ts > (Date.now() - 8000)) return true;
+        seenNotifIdsRef.current.add(n.id);
+        return false;
       });
+      if (newOnes.length > 0) {
+        newOnes.forEach(n => seenNotifIdsRef.current.add(n.id));
+        try {
+          const arr = Array.from(seenNotifIdsRef.current).slice(-250);
+          sessionStorage.setItem('evo_seen_notif_ids', JSON.stringify(arr));
+        } catch { /* ignore */ }
+      }
       newOnes.forEach(n => {
-        enqueueToast(n);
+        if (localStorage.getItem('evo_popups_muted') !== 'true') {
+          enqueueToast(n);
+        }
         if (isNativeKotlinApp()) {
           dispatchNativeAlert({
             id: n.id,
@@ -460,7 +495,8 @@ export const NotificationProvider = ({ children }) => {
       markAsRead, markAllAsRead, markModuleAsRead,
       deleteNotification, deleteAllNotifications,
       sendNotification, sendReminder,
-      dismissToast
+      dismissToast,
+      popupsMuted, setPopupsMuted
     }}>
       {children}
     </NotificationContext.Provider>

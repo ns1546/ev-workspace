@@ -43,12 +43,22 @@ const MyDay = () => {
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [mobileDetailTask, setMobileDetailTask] = useState(null);
   const [nowTick, setNowTick] = useState(Date.now());
-  const [alarmModalTask, setAlarmModalTask] = useState(null);
-  const [alarmDate, setAlarmDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [alarmTime, setAlarmTime] = useState(() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
+  const formatLocalDateInput = (dateObj) => {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const formatLocalTimeInput = (dateObj) => {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  });
+  };
+
+  const [alarmModalTask, setAlarmModalTask] = useState(null);
+  const [alarmDate, setAlarmDate] = useState(() => formatLocalDateInput(new Date()));
+  const [alarmTime, setAlarmTime] = useState(() => formatLocalTimeInput(new Date(Date.now() + 60 * 60 * 1000)));
+  const [alarmMode, setAlarmMode] = useState('both'); // 'alarm' | 'notification' | 'both'
   const [alarmSaving, setAlarmSaving] = useState(false);
   const [myDayToast, setMyDayToast] = useState('');
   const [auditTask, setAuditTask] = useState(null);
@@ -145,55 +155,89 @@ const MyDay = () => {
       ? Number(task.personalAlarmAt)
       : Date.now() + 60 * 60 * 1000;
     const d = new Date(baseMs);
-    setAlarmDate(d.toISOString().split('T')[0]);
-    setAlarmTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+    setAlarmDate(formatLocalDateInput(d));
+    setAlarmTime(formatLocalTimeInput(d));
+    setAlarmMode(task?.personalAlarmMode || 'both');
     setAlarmModalTask(task);
   };
 
   const handleSavePersonalAlarm = async () => {
     if (!alarmModalTask || !alarmDate || !alarmTime) return;
-    const triggerMs = new Date(`${alarmDate}T${alarmTime}:00`).getTime();
+    const [yy, mm, dd] = alarmDate.split('-').map(Number);
+    const [hh, min] = alarmTime.split(':').map(Number);
+    const localDate = new Date(yy, (mm || 1) - 1, dd || 1, hh || 0, min || 0, 0, 0);
+    const triggerMs = localDate.getTime();
     if (isNaN(triggerMs)) {
       showMyDayToast('Pick a valid date & time');
+      return;
+    }
+    if (triggerMs <= Date.now() + 15_000) {
+      showMyDayToast('Please pick a future date & time (at least 1 min ahead)');
       return;
     }
     setAlarmSaving(true);
     try {
       const title = getTaskDisplayTitle(alarmModalTask);
+      const isAlarm = alarmMode === 'alarm' || alarmMode === 'both';
+      const isNotif = alarmMode === 'notification' || alarmMode === 'both';
+
       await updateDoc(doc(db, 'tasks', alarmModalTask.id), {
         personalAlarmAt: triggerMs,
         personalAlarmBy: currentUser?.uid || null,
+        personalAlarmMode: alarmMode,
       });
       if (mobileDetailTask?.id === alarmModalTask.id) {
-        setMobileDetailTask({ ...mobileDetailTask, personalAlarmAt: triggerMs });
+        setMobileDetailTask({ ...mobileDetailTask, personalAlarmAt: triggerMs, personalAlarmMode: alarmMode });
       }
       await addDoc(collection(db, 'alarms'), {
-        title: `Task Alarm: ${title}`,
-        body: `Personal reminder for "${title}"`,
+        title: `${isAlarm ? 'Task Alarm' : 'Task Reminder'}: ${title}`,
+        body: `Scheduled for "${title}"`,
         triggerAt: triggerMs,
         createdBy: currentUser?.uid || 'user',
         memberIds: currentUser?.uid ? [currentUser.uid] : [],
         taskId: alarmModalTask.id,
-        type: 'personal_task_alarm',
+        type: isAlarm ? 'personal_task_alarm' : 'personal_task_notification',
+        mode: alarmMode,
         active: true,
         createdAt: serverTimestamp(),
       });
       if (window.EvoriseNative?.scheduleExactAlert) {
-        window.EvoriseNative.scheduleExactAlert(JSON.stringify({
-          id: `myday_alarm_${alarmModalTask.id}`,
-          title: `Task Alarm: ${title}`,
-          body: `Scheduled reminder for "${title}"`,
-          triggerAtMillis: triggerMs,
-          type: 'warning',
-          module: 'myday',
-          linkedTaskId: alarmModalTask.id,
-          speakAloud: true,
-          fullScreen: true,
-          persistentEscalation: false,
-        }));
+        if (isAlarm) {
+          window.EvoriseNative.scheduleExactAlert(JSON.stringify({
+            id: `myday_alarm_${alarmModalTask.id}`,
+            title: `Task Alarm: ${title}`,
+            body: `Time to work on "${title}"`,
+            triggerAtMillis: triggerMs,
+            type: 'critical',
+            module: 'myday',
+            linkedTaskId: alarmModalTask.id,
+            speakAloud: true,
+            fullScreen: true,
+            persistentEscalation: false,
+          }));
+        }
+        if (isNotif) {
+          // If Both: send a gentle notification 5 min before (when > 6 min away); if Notification-only: exact time
+          const notifTrigger = alarmMode === 'both' && (triggerMs - Date.now() > 6 * 60_000)
+            ? triggerMs - 5 * 60_000
+            : triggerMs;
+          window.EvoriseNative.scheduleExactAlert(JSON.stringify({
+            id: `myday_notif_${alarmModalTask.id}`,
+            title: alarmMode === 'both' ? `Upcoming in 5m: ${title}` : `Task Reminder: ${title}`,
+            body: `Scheduled reminder for "${title}"`,
+            triggerAtMillis: notifTrigger,
+            type: 'reminder',
+            module: 'myday',
+            linkedTaskId: alarmModalTask.id,
+            speakAloud: false,
+            fullScreen: false,
+            persistentEscalation: false,
+          }));
+        }
       }
-      const nice = new Date(triggerMs).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-      showMyDayToast(`Alarm set for ${nice}`);
+      const nice = localDate.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const modeLabel = alarmMode === 'both' ? 'Alarm + Notification' : alarmMode === 'alarm' ? 'Alarm' : 'Notification';
+      showMyDayToast(`${modeLabel} set for ${nice}`);
       setAlarmModalTask(null);
     } catch (err) {
       console.error('Failed to save personal alarm', err);
@@ -919,8 +963,8 @@ const MyDay = () => {
                       type="button"
                       onClick={() => {
                         const t = new Date(Date.now() + p.offsetMin * 60000);
-                        setAlarmDate(t.toISOString().split('T')[0]);
-                        setAlarmTime(`${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`);
+                        setAlarmDate(formatLocalDateInput(t));
+                        setAlarmTime(formatLocalTimeInput(t));
                       }}
                       style={{ padding: '7px 12px', borderRadius: 999, border: '1px solid rgba(0,102,204,0.22)', background: 'rgba(0,102,204,0.08)', color: '#0066CC', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
                     >
@@ -931,13 +975,40 @@ const MyDay = () => {
                     type="button"
                     onClick={() => {
                       const t = new Date(Date.now() + 86400000);
-                      setAlarmDate(t.toISOString().split('T')[0]);
+                      setAlarmDate(formatLocalDateInput(t));
                       setAlarmTime('09:00');
                     }}
                     style={{ padding: '7px 12px', borderRadius: 999, border: '1px solid rgba(124,58,237,0.22)', background: 'rgba(124,58,237,0.08)', color: '#6D28D9', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}
                   >
                     Tomorrow 9 AM
                   </button>
+                </div>
+
+                {/* Alert Mode Picker: Notification | Alarm | Both */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 14 }}>
+                  {[
+                    { key: 'notification', label: 'Notification' },
+                    { key: 'alarm', label: 'Loud Alarm' },
+                    { key: 'both', label: 'Both' },
+                  ].map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => setAlarmMode(m.key)}
+                      style={{
+                        padding: '9px 6px',
+                        borderRadius: 11,
+                        border: alarmMode === m.key ? '1.5px solid #0066CC' : '1px solid #CBD5E1',
+                        background: alarmMode === m.key ? '#EFF6FF' : '#FFFFFF',
+                        color: alarmMode === m.key ? '#0066CC' : '#334155',
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="mob-form-group" style={{ marginBottom: 16 }}>
@@ -957,7 +1028,7 @@ const MyDay = () => {
                   disabled={alarmSaving}
                   onClick={handleSavePersonalAlarm}
                 >
-                  <AlarmClock size={18} /> {alarmSaving ? 'Scheduling…' : 'Set Alarm & Alert Me'}
+                  <AlarmClock size={18} /> {alarmSaving ? 'Scheduling…' : alarmMode === 'notification' ? 'Schedule Notification' : alarmMode === 'alarm' ? 'Schedule Loud Alarm' : 'Schedule Alarm & Notification'}
                 </button>
               </div>
           )}

@@ -14,29 +14,21 @@ export const FAST_EASE = {
 };
 
 /**
- * MotionPage — Instant, GPU-composited directional page shift (190ms, zero exit-blocking freeze).
+ * MotionPage — Zero-latency instant page container (page-to-page shift animations removed for maximum smoothness).
  */
-export function MotionPage({ pageKey, direction = 0, fullHeight = false, children, style = {}, className = '' }) {
-  const offsetX = direction === 0 ? 0 : direction > 0 ? 18 : -18;
-  const offsetY = direction === 0 ? 8 : 0;
-
+export function MotionPage({ fullHeight = false, children, style = {}, className = '' }) {
   return (
-    <motion.div
-      key={pageKey}
-      initial={{ opacity: 0.55, x: offsetX, y: offsetY }}
-      animate={{ opacity: 1, x: 0, y: 0 }}
-      transition={FAST_EASE}
+    <div
       className={className}
       style={{
         ...(fullHeight ? { height: '100%', minHeight: 0 } : { minHeight: '100%' }),
         display: 'flex',
         flexDirection: 'column',
-        willChange: 'transform, opacity',
         ...style,
       }}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 

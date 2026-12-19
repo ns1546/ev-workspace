@@ -790,7 +790,7 @@ export default function ClientMonthlyReportPanel({
 
       {/* Sheet 1: Start New Mid-Month Service Cycle */}
       <MobileBottomSheet
-        isOpen={startMonthOpen}
+        open={startMonthOpen}
         onClose={() => setStartMonthOpen(false)}
         title="Start Service Month"
         subtitle={`Create a custom billing month for ${client.name}`}
@@ -851,7 +851,7 @@ export default function ClientMonthlyReportPanel({
 
       {/* Sheet 2: Renew Contract */}
       <MobileBottomSheet
-        isOpen={renewOpen}
+        open={renewOpen}
         onClose={() => setRenewOpen(false)}
         title="Renew Client Contract"
         subtitle={`Current duration: ${contract.totalMonths} months (${contract.remainingMonths} remaining)`}
@@ -927,7 +927,7 @@ export default function ClientMonthlyReportPanel({
 
       {/* Sheet 3: Add +Extra Qty Directly on Existing Package Service */}
       <MobileBottomSheet
-        isOpen={Boolean(extraTargetService)}
+        open={Boolean(extraTargetService)}
         onClose={() => setExtraTargetService(null)}
         title={`Add Extra ${extraTargetService?.name || 'Service'}`}
         subtitle={`Adds extra units under "${extraTargetService?.name}" for ${activeCycleMeta?.label || 'this month'} (no new service name needed)`}

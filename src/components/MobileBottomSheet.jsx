@@ -9,7 +9,8 @@ import { createPortal } from 'react-dom';
  * - Clean centered grabber pill — no cluttered × cross button.
  */
 export default function MobileBottomSheet({
-  open = true,
+  open,
+  isOpen,
   onClose,
   disabled = false,
   maxWidth = '540px',
@@ -17,8 +18,11 @@ export default function MobileBottomSheet({
   background = 'var(--evo-canvas, #F4F7FB)',
   zIndex = 10100,
   header = null,
+  title = '',
+  subtitle = '',
   children,
 }) {
+  const resolvedOpen = open !== undefined ? open : (isOpen !== undefined ? isOpen : true);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const bodyRef = useRef(null);
@@ -29,7 +33,14 @@ export default function MobileBottomSheet({
     fromHeader: false,
   });
 
-  if (!open) return null;
+  if (!resolvedOpen) return null;
+
+  const resolvedHeader = header || (title ? (
+    <div>
+      <div style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--evo-text, #0F172A)' }}>{title}</div>
+      {subtitle ? <div style={{ fontSize: 12, fontWeight: 500, color: '#64748B', marginTop: 2 }}>{subtitle}</div> : null}
+    </div>
+  ) : null);
 
   const beginDrag = (clientY, fromHeader) => {
     if (disabled) return;
@@ -139,8 +150,8 @@ export default function MobileBottomSheet({
           }}
           style={{
             background: 'var(--evo-surface, #FFFFFF)',
-            padding: header ? '8px 16px 12px' : '10px 16px 6px',
-            borderBottom: header ? '0.5px solid var(--evo-border, #E2E8F0)' : 'none',
+            padding: resolvedHeader ? '8px 16px 12px' : '10px 16px 6px',
+            borderBottom: resolvedHeader ? '0.5px solid var(--evo-border, #E2E8F0)' : 'none',
             flexShrink: 0,
             touchAction: 'none',
             cursor: 'grab',
@@ -152,10 +163,10 @@ export default function MobileBottomSheet({
               height: 4.5,
               borderRadius: 99,
               background: '#CBD5E1',
-              margin: header ? '0 auto 10px' : '0 auto 2px',
+              margin: resolvedHeader ? '0 auto 10px' : '0 auto 2px',
             }}
           />
-          {header}
+          {resolvedHeader}
         </div>
 
         {/* Scrollable Body (drags sheet when scrolled to top!) */}

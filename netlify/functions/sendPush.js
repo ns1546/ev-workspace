@@ -94,8 +94,16 @@ export const handler = async (event, context) => {
     }
 
     const notifType = String(sanitizedData.type || 'info').toLowerCase();
-    const isCritical = ['critical', 'call', 'error', 'alarm', 'voice-announcement'].includes(notifType);
-    const channelId = isCritical ? 'evorise_critical' : 'evorise_general';
+    const notifModule = String(sanitizedData.module || '').toLowerCase();
+    const channelId = (() => {
+      if (notifType === 'call' || notifModule === 'meetings') return 'evorise_calls_meetings';
+      if (['critical', 'error', 'alarm'].includes(notifType)) return 'evorise_critical_alerts';
+      if (['chat', 'whatsapp', 'mailbox'].includes(notifModule)) return 'evorise_chat_messages';
+      if (['announcement', 'voice-announcement'].includes(notifType) || ['noticeboard', 'nova'].includes(notifModule)) {
+        return 'evorise_announcements';
+      }
+      return 'evorise_reminders_deadlines';
+    })();
 
     const message = {
       notification: {
