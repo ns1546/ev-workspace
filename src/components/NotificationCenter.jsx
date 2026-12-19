@@ -50,9 +50,19 @@ const NotificationCenter = () => {
   const handleTestPushMyPhone = async () => {
     if (!currentUser?.uid || pushTesting) return;
     setPushTesting(true);
-    setPushTestStatus('Checking push channel...');
+    setPushTestStatus('Syncing FCM token & testing push...');
     try {
-      try { window.EvoriseNative?.retryFcmRegistration?.(); } catch { /* ignore */ }
+      const nativeTok = window.EvoriseNative?.getFcmToken?.();
+      if (nativeTok) {
+        const { doc: fsDoc, setDoc: fsSetDoc, arrayUnion: fsArrayUnion } = await import('firebase/firestore');
+        const { db: fsDb } = await import('../firebase');
+        await fsSetDoc(fsDoc(fsDb, 'users', currentUser.uid), {
+          fcmTokens: fsArrayUnion(nativeTok),
+          lastFcmTokenAt: Date.now(),
+        }, { merge: true });
+      } else {
+        try { window.EvoriseNative?.retryFcmRegistration?.(); } catch { /* ignore */ }
+      }
       const pushUrl = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
         ? 'https://evorise-workspace.netlify.app/.netlify/functions/sendPush'
         : '/.netlify/functions/sendPush';
@@ -61,16 +71,16 @@ const NotificationCenter = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: 'Evorise Push Test',
-          body: 'Background push delivery is active on your phone!',
+          body: 'Real background push delivery is active on your phone!',
           targetUid: currentUser.uid,
           data: { type: 'reminder', module: 'notifications', id: `test_${Date.now()}` },
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.successCount > 0) {
-        setPushTestStatus(`Delivered to ${data.successCount} device(s)`);
+        setPushTestStatus(`Delivered via Google FCM to ${data.successCount} device(s)`);
       } else if (data.message && data.message.includes('No tokens')) {
-        setPushTestStatus('No FCM token registered on this phone yet (see Firebase setup)');
+        setPushTestStatus('No FCM token yet — reopen app once and tap Test Push again');
       } else {
         setPushTestStatus(data.error || data.message || `Server status ${res.status}`);
       }

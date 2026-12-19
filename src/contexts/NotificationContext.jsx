@@ -108,7 +108,34 @@ export const NotificationProvider = ({ children }) => {
     if (!currentUser?.uid) return;
 
     // Register Push Notifications
-    if (Capacitor.isNativePlatform()) {
+    let removeNativeTokenListener = null;
+    const tokenTimers = [];
+    if (isNativeKotlinApp()) {
+      // Bridge Android native FCM token through the AUTHENTICATED WebView Firestore SDK
+      // (guarantees request.auth != null passes firestore.rules even for Google Sign-In users!)
+      const persistNativeToken = (tok) => {
+        if (!tok || typeof tok !== 'string') return;
+        setDoc(doc(db, 'users', currentUser.uid), {
+          fcmTokens: arrayUnion(tok),
+          lastFcmTokenAt: Date.now(),
+          platform: 'android',
+        }, { merge: true }).catch(e => console.warn('Failed to save Android FCM token', e));
+      };
+      const pullNativeToken = () => {
+        try {
+          const tok = window.EvoriseNative?.getFcmToken?.();
+          if (tok) persistNativeToken(tok);
+        } catch { /* ignore */ }
+      };
+      const onNativeToken = (e) => {
+        if (e?.detail?.token) persistNativeToken(e.detail.token);
+      };
+      window.addEventListener('evorise-fcm-token', onNativeToken);
+      removeNativeTokenListener = () => window.removeEventListener('evorise-fcm-token', onNativeToken);
+      pullNativeToken();
+      tokenTimers.push(setTimeout(pullNativeToken, 1500));
+      tokenTimers.push(setTimeout(pullNativeToken, 4500));
+    } else if (Capacitor.isNativePlatform()) {
       PushNotifications.requestPermissions().then(result => {
         if (result.receive === 'granted') {
           PushNotifications.register();
@@ -214,7 +241,11 @@ export const NotificationProvider = ({ children }) => {
         }
       });
     });
-    return () => unsubRef.current?.();
+    return () => {
+      unsubRef.current?.();
+      removeNativeTokenListener?.();
+      tokenTimers.forEach((t) => clearTimeout(t));
+    };
   }, [currentUser?.uid, userData?.role]);
 
   // ─── Toast Queue Processor (throttled, crash-proof, single AudioContext) ─────
