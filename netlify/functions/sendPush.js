@@ -106,6 +106,7 @@ export const handler = async (event, context) => {
     })();
 
     const badgeCount = Math.max(1, parseInt(sanitizedData.badgeCount || sanitizedData.unreadCount || '1', 10) || 1);
+    const notifTag = sanitizedData.id || `ev_${Date.now()}`;
 
     const message = {
       notification: {
@@ -119,8 +120,13 @@ export const handler = async (event, context) => {
         ttl: 86400 * 1000,
         notification: {
           channelId,
+          tag: notifTag,
           sound: 'default',
+          defaultSound: true,
           defaultVibrateTimings: true,
+          defaultLightSettings: true,
+          visibility: 'public',
+          priority: 'max',
           notificationCount: badgeCount,
         },
       },
