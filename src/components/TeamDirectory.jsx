@@ -529,7 +529,7 @@ const TeamDirectory = () => {
                   </div>
                   <div className="mob-form-row" style={{ borderBottom:'none' }}>
                     <span className="mob-form-label">Joined</span>
-                    <span style={{ fontSize:15, color:'#3C3C43' }}>{mobileSelected.joiningDate || 'Ã¢â‚¬â€'}</span>
+                    <span style={{ fontSize:15, color:'#3C3C43' }}>{mobileSelected.joiningDate || '—'}</span>
                   </div>
                 </div>
 

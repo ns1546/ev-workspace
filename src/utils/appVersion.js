@@ -1,5 +1,5 @@
-export const APP_VERSION = '4.8.0';
-export const APP_BUILD = 480;
+export const APP_VERSION = '4.8.1';
+export const APP_BUILD = 481;
 
 /**
  * Compare two semantic version strings (e.g. "2.2.0" vs "2.1.0").

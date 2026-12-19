@@ -1462,7 +1462,7 @@ const EvoBoard = () => {
                       <td style={{ padding: '10px 14px', fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)' }}>{(currentPage - 1) * itemsPerPage + idx + 1}</td>
                       <td style={{ padding: '10px 14px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <span style={{ color: getStatusColor(task.status), fontSize: '16px', textShadow: `0 0 8px ${getStatusColor(task.status)}60` }}>â—</span>
+                          <span style={{ width: 9, height: 9, borderRadius: '50%', background: getStatusColor(task.status), boxShadow: `0 0 8px ${getStatusColor(task.status)}60`, flexShrink: 0, display: 'inline-block' }} />
                           {editingField.id === task.id && editingField.field === 'title' ? (
                             <input 
                               type="text" 
@@ -1599,7 +1599,7 @@ const EvoBoard = () => {
                 <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 2 }}>
                   <div className="evo-mob-search-box">
                     <Search size={16} color="#94A3B8" />
-                    <input type="text" placeholder="Search team membersâ€¦" value={teamSearch} onChange={e => setTeamSearch(e.target.value)} />
+                    <input type="text" placeholder="Search team members..." value={teamSearch} onChange={e => setTeamSearch(e.target.value)} />
                     {teamSearch && (
                       <button type="button" onClick={() => setTeamSearch('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
                         <X size={12} />
@@ -1627,7 +1627,7 @@ const EvoBoard = () => {
                             </div>
                             <div>
                               <div style={{ fontWeight: 700, fontSize: '15px', color: '#0F172A' }}>{user.name}</div>
-                              <div style={{ color: '#64748B', fontSize: '12.5px', fontWeight: 500 }}>{user.role || 'Team Member'} Â· {donePct}% rate</div>
+                              <div style={{ color: '#64748B', fontSize: '12.5px', fontWeight: 500 }}>{user.role || 'Team Member'} &middot; {donePct}% rate</div>
                             </div>
                           </div>
                           <button type="button" onClick={(e) => { e.stopPropagation(); sendReminder(user.id); }} style={{ padding: '6px 12px', background: 'rgba(0,102,204,0.09)', border: 'none', color: '#0066CC', borderRadius: '10px', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', flexShrink: 0 }}>
@@ -1771,7 +1771,7 @@ const EvoBoard = () => {
                 <div className="evo-mob-search-row" style={{ paddingTop: 0, paddingBottom: 2 }}>
                   <div className="evo-mob-search-box">
                     <Search size={16} color="#94A3B8" />
-                    <input type="text" placeholder="Search clients or servicesâ€¦" value={serviceSearch} onChange={e => setServiceSearch(e.target.value)} />
+                    <input type="text" placeholder="Search clients or services..." value={serviceSearch} onChange={e => setServiceSearch(e.target.value)} />
                     {serviceSearch && (
                       <button type="button" onClick={() => setServiceSearch('')} style={{ border: 'none', background: '#E2E8F0', color: '#475569', width: 20, height: 20, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}>
                         <X size={12} />
@@ -1800,7 +1800,7 @@ const EvoBoard = () => {
                                 <div key={svc.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', background: '#F8FAFC', padding: '7px 10px', borderRadius: '10px', border: '1px solid rgba(15,23,42,0.06)' }}>
                                   <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#0066CC', background: 'rgba(0,102,204,0.1)', padding: '2px 6px', borderRadius: '5px' }}>#{svc.prioritySeq}</span>
                                   <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#1E293B' }}>{svc.name}</span>
-                                  <span style={{ fontSize: '11.5px', color: '#EA580C', fontWeight: 800 }}>Ã—{svc.quantity}</span>
+                                  <span style={{ fontSize: '11.5px', color: '#EA580C', fontWeight: 800 }}>&times;{svc.quantity}</span>
                                 </div>
                               ))}
                             </div>
@@ -1866,7 +1866,7 @@ const EvoBoard = () => {
       <SideDrawer 
         isOpen={isTaskModalOpen && activeTask}
         onClose={() => { setIsTaskModalOpen(false); setActiveTask(null); }}
-        title={<div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><span style={{ color: getStatusColor(activeTask?.status), fontSize: '20px' }}>â—</span> {activeTask ? getTaskDisplayTitle(activeTask) : ''}</div>}
+        title={<div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><span style={{ width: 11, height: 11, borderRadius: '50%', background: getStatusColor(activeTask?.status), flexShrink: 0, display: 'inline-block' }} /> {activeTask ? getTaskDisplayTitle(activeTask) : ''}</div>}
         width="800px"
       >
         {activeTask && (
