@@ -58,9 +58,10 @@ const NovaMascot3D = ({
     const inwardSign = dockSide === 'right' ? -1 : 1;
     setPatrolOffset({ x: inwardSign * (isMobile ? 22 : 34), y: -14 });
 
-    // Step 2: Gentle dynamic patrol glides so user notices Nova moving with notifications
+    // Step 2: Gentle dynamic patrol glides (paused when app/screen is hidden to save battery)
     let phase = 0;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       phase = (phase + 1) % 4;
       if (phase === 0) {
         setPatrolOffset({ x: inwardSign * (isMobile ? 26 : 38), y: -22 });

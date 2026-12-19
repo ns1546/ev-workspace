@@ -79,10 +79,26 @@ const MyDay = () => {
     window.__myDayToastTimer = setTimeout(() => setMyDayToast(''), 2800);
   };
 
+  const hasLiveDeadlines = useMemo(
+    () =>
+      tasks.some(
+        (t) =>
+          t.assigneeId === currentUser?.uid &&
+          t.status !== 'Done' &&
+          t.status !== 'Completed' &&
+          Boolean(t.reminderDateTime || t.deadline || t.dueDate || t.dueAt || t.targetDate || t.personalAlarmAt)
+      ),
+    [tasks, currentUser?.uid]
+  );
+
   useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    if (!hasLiveDeadlines) return undefined;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNowTick(Date.now());
+    }, 30000);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasLiveDeadlines]);
 
   const getTaskDeadlineInfo = (task) => {
     const hasOfficialDeadline = Boolean(task?.reminderDateTime || task?.deadline || task?.dueDate || task?.dueAt || task?.targetDate);

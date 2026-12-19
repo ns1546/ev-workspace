@@ -1,5 +1,5 @@
 import { getApps, initializeApp, cert } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 
 // Initialize Firebase Admin only once
@@ -46,31 +46,29 @@ export const handler = async (event, context) => {
     const messaging = getMessaging();
     
     let tokens = [];
-    
+    const tokenOwners = new Map(); // token -> Set<uid>
+    const collectTokens = (docSnap) => {
+      const userData = docSnap.data();
+      if (userData?.fcmTokens && Array.isArray(userData.fcmTokens)) {
+        userData.fcmTokens.forEach((tok) => {
+          if (typeof tok === 'string' && tok.trim()) {
+            tokens.push(tok);
+            if (!tokenOwners.has(tok)) tokenOwners.set(tok, new Set());
+            tokenOwners.get(tok).add(docSnap.id);
+          }
+        });
+      }
+    };
+
     if (targetUid === 'all') {
       const usersSnap = await db.collection('users').get();
-      usersSnap.forEach(doc => {
-        const userData = doc.data();
-        if (userData.fcmTokens && Array.isArray(userData.fcmTokens)) {
-          tokens.push(...userData.fcmTokens);
-        }
-      });
+      usersSnap.forEach(collectTokens);
     } else if (targetUid === 'admin') {
       const usersSnap = await db.collection('users').where('role', 'in', ['Admin', 'Administrator', 'Partner']).get();
-      usersSnap.forEach(doc => {
-        const userData = doc.data();
-        if (userData.fcmTokens && Array.isArray(userData.fcmTokens)) {
-          tokens.push(...userData.fcmTokens);
-        }
-      });
+      usersSnap.forEach(collectTokens);
     } else if (targetUid) {
       const userDoc = await db.collection('users').doc(targetUid).get();
-      if (userDoc.exists) {
-        const userData = userDoc.data();
-        if (userData.fcmTokens && Array.isArray(userData.fcmTokens)) {
-          tokens.push(...userData.fcmTokens);
-        }
-      }
+      if (userDoc.exists) collectTokens(userDoc);
     }
 
     // Deduplicate tokens
@@ -82,8 +80,11 @@ export const handler = async (event, context) => {
       return { statusCode: 200, headers, body: JSON.stringify({ message: 'No tokens found for target, skipping push.' }) };
     }
 
-    // Ensure all data payload values are strings (FCM requirement)
-    const sanitizedData = {};
+    // Ensure all data payload values are strings (FCM requirement) and always include title/body
+    const sanitizedData = {
+      title: String(title || 'Evorise Alert'),
+      body: String(body || ''),
+    };
     if (data && typeof data === 'object') {
       for (const [key, value] of Object.entries(data)) {
         if (value !== undefined && value !== null) {
@@ -92,24 +93,40 @@ export const handler = async (event, context) => {
       }
     }
 
+    const notifType = String(sanitizedData.type || 'info').toLowerCase();
+    const isCritical = ['critical', 'call', 'error', 'alarm', 'voice-announcement'].includes(notifType);
+    const channelId = isCritical ? 'evorise_critical' : 'evorise_general';
+
     const message = {
       notification: {
-        title: title || 'New Notification',
+        title: title || 'Evorise Alert',
         body: body || ''
       },
       data: sanitizedData,
       tokens: tokens,
-      webpush: {
+      android: {
+        priority: 'high',
+        ttl: 86400 * 1000,
         notification: {
-          icon: '/ev_logo.png', // Or whichever logo is best, matching the PWA manifest
+          channelId,
+          sound: 'default',
+          defaultVibrateTimings: true,
+        },
+      },
+      webpush: {
+        headers: { Urgency: 'high' },
+        notification: {
+          icon: '/ev_logo.png',
           badge: '/icons.svg'
         }
       },
       apns: {
+        headers: { 'apns-priority': '10' },
         payload: {
           aps: {
-            badge: 1, // Optional: You can implement dynamic badge count based on unseen notifications if needed
-            sound: 'default'
+            badge: 1,
+            sound: 'default',
+            'content-available': 1,
           }
         }
       }
@@ -117,13 +134,33 @@ export const handler = async (event, context) => {
 
     const response = await messaging.sendEachForMulticast(message);
     console.log(`Push completed. Success: ${response.successCount}, Failures: ${response.failureCount}`);
-    
+
+    // Prune dead/unregistered tokens so multicast stays clean and fast
     if (response.failureCount > 0) {
+      const deadCleanup = [];
       response.responses.forEach((resp, idx) => {
         if (!resp.success) {
-          console.error(`Token failed [${idx}]:`, resp.error);
+          const code = resp.error?.code || '';
+          console.error(`Token failed [${idx}]:`, code || resp.error);
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            const deadTok = tokens[idx];
+            const owners = tokenOwners.get(deadTok);
+            if (owners) {
+              owners.forEach((uid) => {
+                deadCleanup.push(
+                  db.collection('users').doc(uid).update({
+                    fcmTokens: FieldValue.arrayRemove(deadTok),
+                  }).catch(() => {})
+                );
+              });
+            }
+          }
         }
       });
+      if (deadCleanup.length > 0) await Promise.all(deadCleanup);
     }
 
     return {

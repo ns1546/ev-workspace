@@ -25,6 +25,7 @@ export const NotificationProvider = ({ children }) => {
   const toastQueue = useRef([]);                    // Internal buffer (crash-proof)
   const processingToast = useRef(false);
   const unsubRef = useRef(null);
+  const audioCtxRef = useRef(null);
 
   // ─── Real-time Firestore Tasks + Deliverables listener (for Badges) ──────────
   useEffect(() => {
@@ -177,12 +178,20 @@ export const NotificationProvider = ({ children }) => {
       });
     });
     return () => unsubRef.current?.();
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, userData?.role]);
 
-  // ─── Toast Queue Processor (throttled, crash-proof) ──────────────────────────
+  // ─── Toast Queue Processor (throttled, crash-proof, single AudioContext) ─────
   const playNotificationSound = () => {
     try {
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtor();
+      }
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
       const oscillator = audioCtx.createOscillator();
       const gainNode = audioCtx.createGain();
       

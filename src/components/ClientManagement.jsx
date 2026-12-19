@@ -22,6 +22,7 @@ import { ServiceStageManagerPanel } from '../delivery/ServiceStageManager';
 import { useAgencyServiceWorkflows } from '../delivery/useAgencyServiceWorkflows';
 import DeliveryHub from './DeliveryHub';
 import ClientAllTasksPanel from '../delivery/ClientAllTasksPanel';
+import ClientMonthlyReportPanel from '../delivery/ClientMonthlyReportPanel';
 import MobileBottomSheet from './MobileBottomSheet';
 import { useLongPressManager } from '../hooks/useLongPress';
 
@@ -694,11 +695,12 @@ const ClientManagement = () => {
             </div>
           </div>
 
-          {/* Client Detail 3-Tab Switcher: Services | Work | Roadmap */}
+          {/* Client Detail 4-Tab Switcher: Services | Reports | Work | Roadmap */}
           <div style={{ padding: '8px 14px', background: '#FFFFFF', borderBottom: '0.5px solid #E5E5EA', flexShrink: 0 }}>
             <div className="evo-seg-bar" style={{ margin: 0 }}>
               {[
                 { key: 'overview', label: 'Services' },
+                { key: 'reports', label: 'Reports' },
                 { key: 'tasks', label: 'Work' },
                 { key: 'roadmap', label: 'Roadmap' },
               ].map((t) => (
@@ -707,7 +709,7 @@ const ClientManagement = () => {
                   type="button"
                   className={`evo-seg-btn ${clientDetailTab === t.key ? 'active' : ''}`}
                   onClick={() => setClientDetailTab(t.key)}
-                  style={{ fontSize: '12.5px', padding: '7px 4px' }}
+                  style={{ fontSize: '12px', padding: '7px 4px' }}
                 >
                   {t.label}
                 </button>
@@ -715,7 +717,15 @@ const ClientManagement = () => {
             </div>
           </div>
 
-          {clientDetailTab === 'tasks' ? (
+          {clientDetailTab === 'reports' ? (
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
+              <ClientMonthlyReportPanel
+                client={activeClient}
+                services={clientServices}
+                onClientUpdated={(updated) => setActiveClient(updated)}
+              />
+            </div>
+          ) : clientDetailTab === 'tasks' ? (
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 110 }}>
               <ClientAllTasksPanel client={activeClient} users={teamUsers} />
             </div>
@@ -864,6 +874,18 @@ const ClientManagement = () => {
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                          {!isExtra && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setClientDetailTab('reports');
+                              }}
+                              style={{ background: '#FFF7ED', border: '1px solid #FDBA74', color: '#EA580C', cursor: 'pointer', fontSize: 11.5, fontWeight: 800, padding: '5px 8px', borderRadius: 8 }}
+                            >
+                              + Extra
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {

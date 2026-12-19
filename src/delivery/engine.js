@@ -585,3 +585,471 @@ export function summarizeDelayReasons(deliverables = []) {
   return { totalDelays, totalShiftDays, breakdown };
 }
 
+/**
+ * Compute an exact 1-month billing/service window starting on any date (mid-month supported).
+ * Example: '2026-12-14' -> { startDate: '2026-12-14', endDate: '2027-01-13', cycleId: '2026-12-14', cycleKey: '2026-12', label: 'Dec 14 – Jan 13, 2027' }
+ * Handles month-end clamping safely (e.g. Jan 31 -> Feb 28).
+ */
+export function computeBillingWindow(startDateStr, endDateOverride = '') {
+  const start = startDateStr ? parseDateStr(startDateStr) : new Date();
+  const sY = start.getFullYear();
+  const sM = start.getMonth();
+  const sD = start.getDate();
+
+  let end;
+  if (endDateOverride) {
+    end = parseDateStr(endDateOverride);
+  } else {
+    // Next month same day, clamped to end of next month, minus 1 day
+    const nextMonthLastDay = new Date(sY, sM + 2, 0, 12, 0, 0, 0).getDate();
+    const clampedDay = Math.min(sD, nextMonthLastDay);
+    end = new Date(sY, sM + 1, clampedDay, 12, 0, 0, 0);
+    end.setDate(end.getDate() - 1);
+  }
+
+  const startStr = toDateStr(start);
+  const endStr = toDateStr(end);
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const startFmt = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const endFmt = end.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const label = sameYear
+    ? `${startFmt} – ${endFmt}`
+    : `${startFmt}, ${start.getFullYear()} – ${endFmt}`;
+
+  return {
+    startDate: startStr,
+    endDate: endStr,
+    cycleId: startStr,
+    cycleKey: formatCycle(start),
+    label,
+  };
+}
+
+/**
+ * Return all working dates ('YYYY-MM-DD') within an inclusive [startDateStr..endDateStr] window.
+ */
+export function getWorkingDaysInRange(startDateStr, endDateStr, offConfig = DEFAULT_OFF_CONFIG) {
+  const start = parseDateStr(startDateStr);
+  const end = parseDateStr(endDateStr);
+  const working = [];
+  const all = [];
+  const cursor = new Date(start.getTime());
+  let guard = 0;
+  while (cursor <= end && guard < 120) {
+    const ds = toDateStr(cursor);
+    all.push(ds);
+    if (!isFullOffDay(ds, offConfig)) {
+      working.push(ds);
+    }
+    cursor.setDate(cursor.getDate() + 1);
+    guard++;
+  }
+  return working.length > 0 ? working : all;
+}
+
+/**
+ * Spread `count` publish dates evenly across the working days of a custom [startDate..endDate] cycle.
+ */
+export function schedulePublishDatesInRange(startDateStr, endDateStr, count, offConfig = DEFAULT_OFF_CONFIG) {
+  const qty = Math.max(0, parseInt(count, 10) || 0);
+  if (qty === 0) return [];
+  const working = getWorkingDaysInRange(startDateStr, endDateStr, offConfig);
+  const n = working.length;
+  if (n === 0) return Array.from({ length: qty }, () => startDateStr);
+  if (qty === 1) {
+    return [working[Math.min(n - 1, Math.floor(n * 0.75))]];
+  }
+  const dates = [];
+  for (let i = 0; i < qty; i++) {
+    const ratio = (i + 1) / (qty + 0.5);
+    const idx = Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
+    dates.push(working[idx]);
+  }
+  return dates;
+}
+
+/**
+ * Build deliverables for a client's custom mid-month service cycle [startDate..endDate].
+ */
+export function buildRangeCycleDeliverables({
+  client,
+  service,
+  template,
+  cycleId,
+  cycleKey,
+  startDate,
+  endDate,
+  offConfig = DEFAULT_OFF_CONFIG,
+  customTemplates = [],
+  flexibleDates = false,
+}) {
+  if (!client?.id || !service?.id) return [];
+  const qty = Math.max(0, parseInt(service.quantity, 10) || 0);
+  if (qty === 0) return [];
+
+  const useCycleKey = cycleKey || formatCycle(parseDateStr(startDate));
+  const useCycleId = cycleId || startDate || useCycleKey;
+
+  const workflows =
+    Array.isArray(customTemplates) && customTemplates.length > 0
+      ? customTemplates
+      : Array.isArray(offConfig?.stageWorkflows)
+      ? offConfig.stageWorkflows
+      : [];
+
+  const resolvedTemplate =
+    template ||
+    resolveTemplateForService({
+      serviceName: service.name,
+      templateId: service.templateId,
+      customWorkflows: workflows,
+    });
+
+  const stageDefs =
+    Array.isArray(service.customStages) && service.customStages.length > 0
+      ? service.customStages.map((s, idx) => ({
+          key: s.key || `stage_${idx + 1}`,
+          label: s.label || `Stage ${idx + 1}`,
+          role: s.role || 'Team',
+          durationDays: Number(s.durationDays) || 1,
+          needsVerify: Boolean(s.needsVerify),
+          defaultOwnerId: s.ownerId || null,
+        }))
+      : resolvedTemplate.stages;
+
+  const publishDates = flexibleDates
+    ? Array.from({ length: qty }, () => '')
+    : schedulePublishDatesInRange(startDate, endDate, qty, offConfig);
+  const stageOwners = service.stageOwners || {};
+
+  return publishDates.map((pubDate, idx) => {
+    const seq = idx + 1;
+    const id = makeDeliverableId(client.id, service.id, useCycleId, seq);
+    const stages = backScheduleStages(pubDate, stageDefs, offConfig, stageOwners);
+    const baseName = service.name || 'Deliverable';
+    return {
+      id,
+      clientId: client.id,
+      clientName: client.name || 'Client',
+      serviceId: service.id,
+      serviceName: baseName,
+      templateId: resolvedTemplate.id,
+      cycle: useCycleKey,
+      cycleId: useCycleId,
+      cycleStartDate: startDate,
+      cycleEndDate: endDate,
+      seq,
+      totalQty: qty,
+      title: qty === 1 ? baseName : `${baseName} (${seq}/${qty})`,
+      isAddOn: Boolean(service.isAddOn),
+      isExtraUnit: false,
+      cadence: service.cadence || 'monthly',
+      publishDate: pubDate,
+      status: 'planned',
+      currentStage: stages[0]?.key || null,
+      stages,
+      risk: 'on_track',
+      delayLog: [],
+      publishedLink: '',
+      skipReason: '',
+    };
+  });
+}
+
+/**
+ * Build extra unit deliverables directly on an EXISTING package service (e.g., +2 extra Graphics)
+ * without creating a separate service name.
+ */
+export function buildExtraUnitDeliverables({
+  client,
+  service,
+  cycle,
+  cycleId = '',
+  startDate = '',
+  endDate = '',
+  extraCount = 1,
+  startSeq = 1,
+  note = '',
+  offConfig = DEFAULT_OFF_CONFIG,
+  customTemplates = [],
+  now = Date.now(),
+}) {
+  if (!client?.id || !service?.id) return [];
+  const count = Math.max(1, parseInt(extraCount, 10) || 1);
+  const useCycle = cycle || formatCycle(new Date(now));
+  const useCycleId = cycleId || useCycle;
+
+  const workflows =
+    Array.isArray(customTemplates) && customTemplates.length > 0
+      ? customTemplates
+      : Array.isArray(offConfig?.stageWorkflows)
+      ? offConfig.stageWorkflows
+      : [];
+
+  const resolvedTemplate = resolveTemplateForService({
+    serviceName: service.name,
+    templateId: service.templateId,
+    customWorkflows: workflows,
+  });
+
+  const stageDefs =
+    Array.isArray(service.customStages) && service.customStages.length > 0
+      ? service.customStages.map((s, idx) => ({
+          key: s.key || `stage_${idx + 1}`,
+          label: s.label || `Stage ${idx + 1}`,
+          role: s.role || 'Team',
+          durationDays: Number(s.durationDays) || 1,
+          needsVerify: Boolean(s.needsVerify),
+          defaultOwnerId: s.ownerId || null,
+        }))
+      : resolvedTemplate.stages;
+
+  const stageOwners = service.stageOwners || {};
+  const baseName = service.name || 'Deliverable';
+  const defaultPubDate = endDate || toDateStr(new Date(now + 2 * 86400000));
+
+  return Array.from({ length: count }, (_, idx) => {
+    const seq = startSeq + idx;
+    const id = `${makeDeliverableId(client.id, service.id, useCycleId, seq)}__extra_${now}_${idx + 1}`;
+    const stages = backScheduleStages(defaultPubDate, stageDefs, offConfig, stageOwners);
+    return {
+      id,
+      clientId: client.id,
+      clientName: client.name || 'Client',
+      serviceId: service.id,
+      serviceName: baseName,
+      templateId: resolvedTemplate.id,
+      cycle: useCycle,
+      cycleId: useCycleId,
+      cycleStartDate: startDate || '',
+      cycleEndDate: endDate || '',
+      seq,
+      totalQty: seq,
+      title: count === 1 ? `${baseName} (+Extra)` : `${baseName} (+Extra ${idx + 1}/${count})`,
+      isAddOn: true,
+      isExtraUnit: true,
+      extraNote: String(note || '').trim(),
+      cadence: 'extra_unit',
+      publishDate: defaultPubDate,
+      status: 'planned',
+      currentStage: stages[0]?.key || null,
+      stages,
+      risk: 'on_track',
+      delayLog: [],
+      publishedLink: '',
+      skipReason: '',
+    };
+  });
+}
+
+/**
+ * Compute a client's contract timeline summary (total contracted months, used/started months, remaining).
+ */
+export function computeContractSummary(client = {}, cycles = []) {
+  const totalMonths = Math.max(1, parseInt(client.durationMonths, 10) || 1);
+  const renewals = Array.isArray(client.renewalHistory) ? client.renewalHistory : [];
+  const startedCyclesCount = Array.isArray(cycles) ? cycles.length : 0;
+
+  let elapsedByDate = 0;
+  if (client.startDate) {
+    const start = parseDateStr(client.startDate);
+    const now = new Date();
+    const diffMonths =
+      (now.getFullYear() - start.getFullYear()) * 12 +
+      (now.getMonth() - start.getMonth()) +
+      (now.getDate() >= start.getDate() ? 1 : 0);
+    elapsedByDate = Math.max(0, diffMonths);
+  }
+
+  const usedMonths = Math.min(totalMonths, Math.max(startedCyclesCount, elapsedByDate));
+  const remainingMonths = Math.max(0, totalMonths - usedMonths);
+
+  let contractEndDate = '';
+  if (client.startDate) {
+    const start = parseDateStr(client.startDate);
+    const end = new Date(start.getFullYear(), start.getMonth() + totalMonths, start.getDate(), 12, 0, 0, 0);
+    end.setDate(end.getDate() - 1);
+    contractEndDate = toDateStr(end);
+  }
+
+  return {
+    totalMonths,
+    usedMonths,
+    remainingMonths,
+    startedCyclesCount,
+    startDate: client.startDate || '',
+    contractEndDate,
+    renewalCount: renewals.length,
+    isExpiringSoon: remainingMonths <= 1 && totalMonths > 0,
+    isExpired: remainingMonths === 0,
+  };
+}
+
+/**
+ * Compute a complete, structured Monthly Service Delivery Report for one client & cycle.
+ * Separates:
+ *  - Package services (with Package Qty, Extra Qty added on same service, Delivered, Pending)
+ *  - Standalone Extra / Add-On services (one-time or separate extra items)
+ */
+export function computeMonthlyServiceReport({
+  client = {},
+  cycleMeta = {},
+  services = [],
+  deliverables = [],
+}) {
+  const serviceMap = new Map();
+  const extraServicesMap = new Map();
+
+  // Seed rows from client's configured services
+  services.forEach((svc) => {
+    const qty = Math.max(0, parseInt(svc.quantity, 10) || 0);
+    const entry = {
+      serviceId: svc.id,
+      serviceName: svc.name || 'Service',
+      packageQty: svc.isAddOn ? 0 : qty,
+      extraQty: svc.isAddOn ? qty : 0,
+      deliveredQty: 0,
+      extraDeliveredQty: 0,
+      skippedQty: 0,
+      pendingQty: 0,
+      isStandaloneExtra: Boolean(svc.isAddOn),
+    };
+    if (svc.isAddOn) {
+      extraServicesMap.set(svc.id, entry);
+    } else {
+      serviceMap.set(svc.id, entry);
+    }
+  });
+
+  // Aggregate actual deliverables
+  deliverables.forEach((d) => {
+    const key = d.serviceId || `name__${String(d.serviceName || '').toLowerCase()}`;
+    const isDone = d.status === 'published';
+    const isSkipped = d.status === 'skipped';
+    const isExtraUnit = Boolean(d.isExtraUnit);
+    const isStandaloneExtra = Boolean(d.isAddOn) && !isExtraUnit && !serviceMap.has(key);
+
+    if (isStandaloneExtra) {
+      if (!extraServicesMap.has(key)) {
+        extraServicesMap.set(key, {
+          serviceId: d.serviceId || key,
+          serviceName: d.serviceName || d.title || 'Extra Service',
+          packageQty: 0,
+          extraQty: 0,
+          deliveredQty: 0,
+          extraDeliveredQty: 0,
+          skippedQty: 0,
+          pendingQty: 0,
+          isStandaloneExtra: true,
+        });
+      }
+      const row = extraServicesMap.get(key);
+      row.extraQty = Math.max(row.extraQty, row._seenCount ? row._seenCount + 1 : 1);
+      row._seenCount = (row._seenCount || 0) + 1;
+      if (isDone) row.deliveredQty += 1;
+      else if (isSkipped) row.skippedQty += 1;
+      return;
+    }
+
+    if (!serviceMap.has(key)) {
+      serviceMap.set(key, {
+        serviceId: d.serviceId || key,
+        serviceName: d.serviceName || d.title || 'Service',
+        packageQty: 0,
+        extraQty: 0,
+        deliveredQty: 0,
+        extraDeliveredQty: 0,
+        skippedQty: 0,
+        pendingQty: 0,
+        isStandaloneExtra: false,
+      });
+    }
+    const row = serviceMap.get(key);
+    if (isExtraUnit) {
+      row.extraQty += 1;
+      if (isDone) row.extraDeliveredQty += 1;
+    } else {
+      row._pkgSeen = (row._pkgSeen || 0) + 1;
+      row.packageQty = Math.max(row.packageQty, row._pkgSeen);
+    }
+    if (isDone) row.deliveredQty += 1;
+    else if (isSkipped) row.skippedQty += 1;
+  });
+
+  const packageRows = Array.from(serviceMap.values()).map((r) => {
+    const totalQty = r.packageQty + r.extraQty;
+    const pendingQty = Math.max(0, totalQty - r.deliveredQty - r.skippedQty);
+    const effectiveTotal = Math.max(0, totalQty - r.skippedQty);
+    const completionPct = effectiveTotal > 0 ? Math.min(100, Math.round((r.deliveredQty / effectiveTotal) * 100)) : 0;
+    return {
+      serviceId: r.serviceId,
+      serviceName: r.serviceName,
+      packageQty: r.packageQty,
+      extraQty: r.extraQty,
+      totalQty,
+      deliveredQty: r.deliveredQty,
+      extraDeliveredQty: r.extraDeliveredQty,
+      skippedQty: r.skippedQty,
+      pendingQty,
+      completionPct,
+    };
+  });
+
+  const extraServiceRows = Array.from(extraServicesMap.values()).map((r) => {
+    const qty = r.extraQty;
+    const pendingQty = Math.max(0, qty - r.deliveredQty - r.skippedQty);
+    const effectiveTotal = Math.max(0, qty - r.skippedQty);
+    const completionPct = effectiveTotal > 0 ? Math.min(100, Math.round((r.deliveredQty / effectiveTotal) * 100)) : 0;
+    return {
+      serviceId: r.serviceId,
+      serviceName: r.serviceName,
+      qty,
+      deliveredQty: r.deliveredQty,
+      skippedQty: r.skippedQty,
+      pendingQty,
+      completionPct,
+    };
+  });
+
+  const totalPackageCommitted = packageRows.reduce((s, r) => s + r.packageQty, 0);
+  const totalExtraUnits = packageRows.reduce((s, r) => s + r.extraQty, 0);
+  const totalStandaloneExtras = extraServiceRows.reduce((s, r) => s + r.qty, 0);
+  const totalCommittedAll = totalPackageCommitted + totalExtraUnits + totalStandaloneExtras;
+  const totalDelivered =
+    packageRows.reduce((s, r) => s + r.deliveredQty, 0) +
+    extraServiceRows.reduce((s, r) => s + r.deliveredQty, 0);
+  const totalSkipped =
+    packageRows.reduce((s, r) => s + r.skippedQty, 0) +
+    extraServiceRows.reduce((s, r) => s + r.skippedQty, 0);
+  const totalPending = Math.max(0, totalCommittedAll - totalDelivered - totalSkipped);
+  const effectiveAll = Math.max(0, totalCommittedAll - totalSkipped);
+  const completionPct = effectiveAll > 0 ? Math.min(100, Math.round((totalDelivered / effectiveAll) * 100)) : 0;
+
+  return {
+    clientId: client.id || '',
+    clientName: client.name || 'Client',
+    cycleId: cycleMeta.cycleId || cycleMeta.cycle || '',
+    cycleKey: cycleMeta.cycleKey || cycleMeta.cycle || '',
+    cycleLabel: cycleMeta.label || (cycleMeta.cycle ? formatCycleLabel(cycleMeta.cycle) : 'Current Month'),
+    startDate: cycleMeta.startDate || '',
+    endDate: cycleMeta.endDate || '',
+    packageRows,
+    extraServiceRows,
+    summary: {
+      totalPackageCommitted,
+      totalExtraUnits,
+      totalStandaloneExtras,
+      totalExtrasAll: totalExtraUnits + totalStandaloneExtras,
+      totalCommittedAll,
+      totalDelivered,
+      totalSkipped,
+      totalPending,
+      completionPct,
+    },
+  };
+}
+

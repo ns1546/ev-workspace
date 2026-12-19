@@ -15,6 +15,8 @@ const ReportsPage = () => {
   
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
+  const [monthlyReports, setMonthlyReports] = useState([]);
+  const [monthlyFilterClient, setMonthlyFilterClient] = useState('all');
   
   // Reporting Engine States
   const [reportType, setReportType] = useState('agency');
@@ -25,8 +27,27 @@ const ReportsPage = () => {
   useEffect(() => {
     const unsubTasks = onSnapshot(collection(db, 'tasks'), s => setTasks(s.docs.map(d => ({ id: d.id, ...d.data() }))));
     const unsubUsers = onSnapshot(collection(db, 'users'), s => setUsers(s.docs.map(d => ({ id: d.id, ...d.data() }))));
-    return () => { unsubTasks(); unsubUsers(); };
+    const unsubMonthly = onSnapshot(
+      collection(db, 'monthly_service_reports'),
+      s => {
+        const list = s.docs.map(d => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        setMonthlyReports(list);
+      },
+      () => {}
+    );
+    return () => { unsubTasks(); unsubUsers(); unsubMonthly(); };
   }, []);
+
+  const monthlyClientNames = useMemo(
+    () => Array.from(new Set(monthlyReports.map(r => r.clientName).filter(Boolean))).sort(),
+    [monthlyReports]
+  );
+
+  const visibleMonthlyReports = useMemo(
+    () => monthlyFilterClient === 'all' ? monthlyReports : monthlyReports.filter(r => r.clientName === monthlyFilterClient),
+    [monthlyReports, monthlyFilterClient]
+  );
 
   const clients = useMemo(() => {
     const names = new Set(tasks.map(t => t.clientName).filter(Boolean));
@@ -261,6 +282,51 @@ const ReportsPage = () => {
             <Download size={18}/> {generating === 'docx' ? 'Generating DOCX...' : 'Export as DOCX'}
           </button>
         </div>
+
+        {/* Saved Monthly Client Service Reports */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 16px 8px' }}>
+          <div style={{ fontSize: '13px', color: '#8e8e93', textTransform: 'uppercase', fontWeight: 700 }}>
+            Saved Monthly Client Reports ({visibleMonthlyReports.length})
+          </div>
+          {monthlyClientNames.length > 0 && (
+            <select
+              value={monthlyFilterClient}
+              onChange={(e) => setMonthlyFilterClient(e.target.value)}
+              style={{ border: '1px solid #d1d5db', borderRadius: 8, padding: '4px 8px', fontSize: 12, background: '#fff', color: '#0f172a' }}
+            >
+              <option value="all">All Clients</option>
+              {monthlyClientNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
+        </div>
+        <div style={{ margin: '0 16px 100px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {visibleMonthlyReports.length === 0 ? (
+            <div style={{ background: '#fff', borderRadius: 12, padding: 16, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+              No saved monthly service reports yet. Open any Client → <strong>Reports</strong> tab → <strong>Start Month</strong> or <strong>Save Month Report</strong>.
+            </div>
+          ) : (
+            visibleMonthlyReports.map((rep) => {
+              const s = rep.summary || {};
+              return (
+                <div key={rep.id} style={{ background: '#fff', borderRadius: 14, padding: 13, border: '1px solid rgba(15,23,42,0.07)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{rep.clientName}</div>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, color: (s.completionPct || 0) >= 100 ? '#059669' : '#0066CC' }}>
+                      {s.completionPct || 0}%
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{rep.cycleLabel || rep.cycleId}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, fontSize: 11.5, fontWeight: 700 }}>
+                    <span style={{ background: '#EFF6FF', color: '#0066CC', padding: '2px 8px', borderRadius: 999 }}>Pkg: {s.totalPackageCommitted || 0}</span>
+                    <span style={{ background: '#FFF7ED', color: '#EA580C', padding: '2px 8px', borderRadius: 999 }}>Extra: +{s.totalExtrasAll || 0}</span>
+                    <span style={{ background: '#ECFDF5', color: '#059669', padding: '2px 8px', borderRadius: 999 }}>Done: {s.totalDelivered || 0}</span>
+                    <span style={{ background: '#FEF2F2', color: '#DC2626', padding: '2px 8px', borderRadius: 999 }}>Pending: {s.totalPending || 0}</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
     );
   }
@@ -333,6 +399,52 @@ const ReportsPage = () => {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Agency-wide Saved Monthly Client Service Reports */}
+      <div style={{ background: 'var(--bg-panel)', border: '1px solid var(--glass-border)', borderRadius: '24px', padding: '20px', boxShadow: '0 10px 30px rgba(0,0,0,0.05)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 12 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text-primary)' }}>Saved Monthly Client Delivery Reports</h2>
+            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-secondary)' }}>Package quantity, extra quantity, delivered &amp; pending across all client cycles.</p>
+          </div>
+          {monthlyClientNames.length > 0 && (
+            <select
+              value={monthlyFilterClient}
+              onChange={(e) => setMonthlyFilterClient(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--glass-border)', background: '#fff', fontSize: 13 }}
+            >
+              <option value="all">All Clients</option>
+              {monthlyClientNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
+        </div>
+        {visibleMonthlyReports.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+            No monthly service reports saved yet. Open any Client → <strong>Reports</strong> tab to start a mid-month cycle or save a snapshot.
+          </p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            {visibleMonthlyReports.map((rep) => {
+              const s = rep.summary || {};
+              return (
+                <div key={rep.id} style={{ background: '#FFFFFF', borderRadius: 16, padding: 14, border: '1px solid rgba(15,23,42,0.08)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: 14.5, color: '#0F172A' }}>{rep.clientName}</strong>
+                    <span style={{ fontSize: 12, fontWeight: 800, color: (s.completionPct || 0) >= 100 ? '#059669' : '#0066CC' }}>{s.completionPct || 0}%</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>{rep.cycleLabel || rep.cycleId}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10, fontSize: 11.5, fontWeight: 700 }}>
+                    <span style={{ background: '#EFF6FF', color: '#0066CC', padding: '2px 8px', borderRadius: 999 }}>Pkg: {s.totalPackageCommitted || 0}</span>
+                    <span style={{ background: '#FFF7ED', color: '#EA580C', padding: '2px 8px', borderRadius: 999 }}>Extra: +{s.totalExtrasAll || 0}</span>
+                    <span style={{ background: '#ECFDF5', color: '#059669', padding: '2px 8px', borderRadius: 999 }}>Done: {s.totalDelivered || 0}</span>
+                    <span style={{ background: '#FEF2F2', color: '#DC2626', padding: '2px 8px', borderRadius: 999 }}>Pending: {s.totalPending || 0}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -8,6 +8,11 @@ import {
   backScheduleStages,
   makeDeliverableId,
   buildCycleDeliverables,
+  buildExtraUnitDeliverables,
+  buildRangeCycleDeliverables,
+  computeBillingWindow,
+  computeContractSummary,
+  computeMonthlyServiceReport,
   advanceStageState,
   rewindToStage,
   computeRisk,
@@ -288,5 +293,96 @@ describe('Delivery Engine', () => {
     expect(items[6].title).toBe('Graphics (7/7)');
     expect(items[0].publishDate).toBe('');
     expect(items[0].stages.every((s) => s.dueDate === '')).toBe(true);
+  });
+
+  it('computes mid-month billing windows accurately including month-end clamping', () => {
+    const mid = computeBillingWindow('2026-12-14');
+    expect(mid.startDate).toBe('2026-12-14');
+    expect(mid.endDate).toBe('2027-01-13');
+    expect(mid.cycleId).toBe('2026-12-14');
+
+    const janEnd = computeBillingWindow('2026-01-31');
+    expect(janEnd.startDate).toBe('2026-01-31');
+    expect(janEnd.endDate).toBe('2026-02-27');
+  });
+
+  it('builds extra units directly under an existing package service without renaming it', () => {
+    const svc = { id: 's_gfx', name: 'Graphics', quantity: 7, cadence: 'monthly' };
+    const extras = buildExtraUnitDeliverables({
+      client: { id: 'c1', name: 'Pet Lover BD' },
+      service: svc,
+      cycle: '2026-12',
+      cycleId: '2026-12-14',
+      extraCount: 2,
+      startSeq: 8,
+      note: 'Client requested 2 urgent Eid banners',
+      now: 1700000000000,
+    });
+    expect(extras).toHaveLength(2);
+    expect(extras[0].serviceId).toBe('s_gfx');
+    expect(extras[0].serviceName).toBe('Graphics');
+    expect(extras[0].isExtraUnit).toBe(true);
+    expect(extras[0].seq).toBe(8);
+    expect(extras[1].seq).toBe(9);
+  });
+
+  it('computes accurate monthly service reports separating package qty, extra qty, standalone extras, delivered and pending', () => {
+    const services = [
+      { id: 's_gfx', name: 'Graphics', quantity: 7, isAddOn: false },
+      { id: 's_vid', name: 'Reels', quantity: 4, isAddOn: false },
+      { id: 's_fest', name: 'Festival Banner', quantity: 1, isAddOn: true },
+    ];
+    const pkgDelivs = buildRangeCycleDeliverables({
+      client: { id: 'c1', name: 'Pet Lover BD' },
+      service: services[0],
+      cycleId: '2026-12-14',
+      cycleKey: '2026-12',
+      startDate: '2026-12-14',
+      endDate: '2027-01-13',
+    });
+    pkgDelivs.slice(0, 6).forEach((d) => { d.status = 'published'; });
+    const extraGfx = buildExtraUnitDeliverables({
+      client: { id: 'c1', name: 'Pet Lover BD' },
+      service: services[0],
+      cycle: '2026-12',
+      cycleId: '2026-12-14',
+      extraCount: 2,
+      startSeq: 8,
+      now: 1700000000000,
+    });
+    extraGfx[0].status = 'published';
+
+    const report = computeMonthlyServiceReport({
+      client: { id: 'c1', name: 'Pet Lover BD' },
+      cycleMeta: { cycleId: '2026-12-14', label: 'Dec 14, 2026 – Jan 13, 2027' },
+      services,
+      deliverables: [...pkgDelivs, ...extraGfx],
+    });
+
+    const gfxRow = report.packageRows.find((r) => r.serviceId === 's_gfx');
+    expect(gfxRow.packageQty).toBe(7);
+    expect(gfxRow.extraQty).toBe(2);
+    expect(gfxRow.totalQty).toBe(9);
+    expect(gfxRow.deliveredQty).toBe(7);
+    expect(gfxRow.pendingQty).toBe(2);
+
+    expect(report.extraServiceRows).toHaveLength(1);
+    expect(report.extraServiceRows[0].serviceName).toBe('Festival Banner');
+    expect(report.summary.totalPackageCommitted).toBe(11);
+    expect(report.summary.totalExtraUnits).toBe(2);
+    expect(report.summary.totalStandaloneExtras).toBe(1);
+    expect(report.summary.totalDelivered).toBe(7);
+    expect(report.summary.totalPending).toBe(7);
+  });
+
+  it('computes contract summary remaining months cleanly', () => {
+    const summary = computeContractSummary(
+      { durationMonths: 6, startDate: '2026-10-14', renewalHistory: [{ addedMonths: 3 }] },
+      [{ cycleId: '2026-10-14' }, { cycleId: '2026-11-14' }]
+    );
+    expect(summary.totalMonths).toBe(6);
+    expect(summary.remainingMonths).toBeGreaterThanOrEqual(0);
+    expect(summary.renewalCount).toBe(1);
+    expect(summary.contractEndDate).toBe('2027-04-13');
   });
 });

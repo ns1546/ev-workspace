@@ -9,25 +9,29 @@ export const SNAPPY_SPRING = {
 };
 
 export const FAST_EASE = {
-  duration: 0.22,
+  duration: 0.19,
   ease: [0.22, 1, 0.36, 1],
 };
 
 /**
- * MotionPage — Crisp 220ms native-feel page entrance transition.
+ * MotionPage — Instant, GPU-composited directional page shift (190ms, zero exit-blocking freeze).
  */
-export function MotionPage({ pageKey, fullHeight = false, children, style = {}, className = '' }) {
+export function MotionPage({ pageKey, direction = 0, fullHeight = false, children, style = {}, className = '' }) {
+  const offsetX = direction === 0 ? 0 : direction > 0 ? 18 : -18;
+  const offsetY = direction === 0 ? 8 : 0;
+
   return (
     <motion.div
       key={pageKey}
-      initial={{ opacity: 0, y: 8, scale: 0.992 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
+      initial={{ opacity: 0.55, x: offsetX, y: offsetY }}
+      animate={{ opacity: 1, x: 0, y: 0 }}
       transition={FAST_EASE}
       className={className}
       style={{
         ...(fullHeight ? { height: '100%', minHeight: 0 } : { minHeight: '100%' }),
         display: 'flex',
         flexDirection: 'column',
+        willChange: 'transform, opacity',
         ...style,
       }}
     >

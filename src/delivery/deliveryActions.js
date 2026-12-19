@@ -15,6 +15,10 @@ import {
   advanceStageState,
   backScheduleStages,
   buildCycleDeliverables,
+  buildExtraUnitDeliverables,
+  buildRangeCycleDeliverables,
+  computeBillingWindow,
+  computeMonthlyServiceReport,
   computeRisk,
   formatCycle,
   makeStageTaskId,
@@ -771,5 +775,232 @@ export async function saveClientRoadmap(clientId, roadmapData, updatedBy = 'Admi
     },
     { merge: true }
   );
+}
+
+/**
+ * Persist a client's Monthly Service Delivery Report snapshot in `monthly_service_reports/{clientId}__{cycleId}`
+ * so Admins can inspect any past or current month reliably from Client Details or ReportsPage.
+ */
+export async function saveMonthlyReportSnapshot(clientId, cycleId, reportData, updatedBy = 'Admin') {
+  if (!clientId || !cycleId) return null;
+  const safeId = `${String(clientId).replace(/[^a-zA-Z0-9_-]/g, '_')}__${String(cycleId).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const payload = {
+    ...reportData,
+    id: safeId,
+    clientId,
+    cycleId,
+    savedAt: Date.now(),
+    updatedBy,
+  };
+  await setDoc(doc(db, 'monthly_service_reports', safeId), payload, { merge: true });
+  return payload;
+}
+
+/**
+ * Start a new mid-month (or calendar-month) Service Cycle for a specific client directly from Client Details.
+ * Creates `clients/{clientId}/cycles/{cycleId}`, generates deliverables for `[startDate..endDate]`,
+ * and saves the initial Monthly Service Report snapshot.
+ */
+export async function startClientServiceCycle({
+  client,
+  startDate,
+  endDate = '',
+  monthNumber = null,
+  services = null,
+  offConfig = null,
+  flexibleDates = false,
+  createdBy = 'Admin',
+}) {
+  if (!client?.id) return { cycleMeta: null, createdCount: 0 };
+  const cfg = offConfig || (await loadDeliveryConfig());
+  const windowMeta = computeBillingWindow(startDate, endDate);
+  const now = Date.now();
+
+  const clientServices = Array.isArray(services)
+    ? services
+    : (await getDocs(collection(db, `clients/${client.id}/services`))).docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  const existingCyclesSnap = await getDocs(collection(db, `clients/${client.id}/cycles`));
+  const resolvedMonthNum = monthNumber || existingCyclesSnap.size + 1;
+
+  const cycleMeta = {
+    id: windowMeta.cycleId,
+    cycleId: windowMeta.cycleId,
+    cycleKey: windowMeta.cycleKey,
+    startDate: windowMeta.startDate,
+    endDate: windowMeta.endDate,
+    label: windowMeta.label,
+    monthNumber: resolvedMonthNum,
+    status: 'active',
+    createdAt: now,
+    createdBy,
+  };
+
+  await setDoc(doc(db, `clients/${client.id}/cycles`, windowMeta.cycleId), cycleMeta, { merge: true });
+
+  // Generate deliverables for all monthly services in this client's package (idempotent)
+  const existingSnap = await getDocs(
+    query(collection(db, 'deliverables'), where('clientId', '==', client.id))
+  );
+  const existingIds = new Set();
+  const cycleDeliverables = [];
+  existingSnap.forEach((d) => {
+    existingIds.add(d.id);
+    const data = d.data();
+    if (data.cycleId === windowMeta.cycleId) {
+      cycleDeliverables.push({ id: d.id, ...data });
+    }
+  });
+
+  let createdCount = 0;
+  let batch = writeBatch(db);
+  let batchOps = 0;
+  const toSync = [];
+
+  for (const svc of clientServices) {
+    if (svc.cadence === 'one_time' && svc.oneTimeGenerated) continue;
+    const items = buildRangeCycleDeliverables({
+      client,
+      service: svc,
+      cycleId: windowMeta.cycleId,
+      cycleKey: windowMeta.cycleKey,
+      startDate: windowMeta.startDate,
+      endDate: windowMeta.endDate,
+      offConfig: cfg,
+      customTemplates: cfg.stageWorkflows,
+      flexibleDates,
+    });
+    for (const item of items) {
+      if (existingIds.has(item.id)) continue;
+      const payload = { ...item, createdAt: now, updatedAt: now };
+      batch.set(doc(db, 'deliverables', item.id), payload);
+      batchOps++;
+      createdCount++;
+      existingIds.add(item.id);
+      cycleDeliverables.push(payload);
+      toSync.push(payload);
+      if (batchOps >= 400) {
+        await batch.commit();
+        batch = writeBatch(db);
+        batchOps = 0;
+      }
+    }
+  }
+  if (batchOps > 0) await batch.commit();
+  for (const d of toSync) {
+    await syncActiveStageTask(d).catch(() => {});
+  }
+
+  // Save initial Monthly Service Report snapshot
+  const report = computeMonthlyServiceReport({
+    client,
+    cycleMeta,
+    services: clientServices,
+    deliverables: cycleDeliverables,
+  });
+  await saveMonthlyReportSnapshot(client.id, windowMeta.cycleId, report, createdBy);
+
+  return { cycleMeta, createdCount, report };
+}
+
+/**
+ * Add `+extraCount` extra deliverables directly under an EXISTING package service
+ * (e.g. +2 extra Graphics on `Graphics × 7`) without creating a new service name.
+ */
+export async function addExtraUnitsToService({
+  client,
+  service,
+  cycleKey,
+  cycleId = '',
+  startDate = '',
+  endDate = '',
+  extraCount = 1,
+  note = '',
+  offConfig = null,
+  byName = 'Admin',
+}) {
+  if (!client?.id || !service?.id) return [];
+  const cfg = offConfig || (await loadDeliveryConfig());
+  const useCycle = cycleKey || formatCycle(new Date());
+  const useCycleId = cycleId || useCycle;
+  const now = Date.now();
+
+  const existingSnap = await getDocs(
+    query(collection(db, 'deliverables'), where('clientId', '==', client.id))
+  );
+  let maxSeq = parseInt(service.quantity, 10) || 0;
+  existingSnap.forEach((d) => {
+    const data = d.data();
+    if (data.serviceId === service.id && (data.cycleId === useCycleId || data.cycle === useCycle)) {
+      maxSeq = Math.max(maxSeq, parseInt(data.seq, 10) || 0);
+    }
+  });
+
+  const items = buildExtraUnitDeliverables({
+    client,
+    service,
+    cycle: useCycle,
+    cycleId: useCycleId,
+    startDate,
+    endDate,
+    extraCount,
+    startSeq: maxSeq + 1,
+    note,
+    offConfig: cfg,
+    customTemplates: cfg.stageWorkflows,
+    now,
+  });
+
+  const batch = writeBatch(db);
+  items.forEach((item) => {
+    batch.set(doc(db, 'deliverables', item.id), {
+      ...item,
+      createdAt: now,
+      updatedAt: now,
+      addedBy: byName,
+    });
+  });
+  await batch.commit();
+
+  for (const item of items) {
+    await syncActiveStageTask(item).catch(() => {});
+  }
+
+  return items;
+}
+
+/**
+ * Renew a client's contract by `addMonths` and persist the full renewal record permanently.
+ */
+export async function renewClientContract({
+  client,
+  addMonths = 1,
+  note = '',
+  byName = 'Admin',
+}) {
+  if (!client?.id) return null;
+  const extra = Math.max(1, parseInt(addMonths, 10) || 1);
+  const prevTotal = Math.max(1, parseInt(client.durationMonths, 10) || 1);
+  const nextTotal = prevTotal + extra;
+  const existingHistory = Array.isArray(client.renewalHistory) ? client.renewalHistory : [];
+  const renewalEntry = {
+    id: `ren_${Date.now()}`,
+    renewedAt: new Date().toISOString(),
+    addedMonths: extra,
+    previousTotalMonths: prevTotal,
+    newTotalMonths: nextTotal,
+    note: String(note || '').trim(),
+    byName,
+  };
+  const nextHistory = [renewalEntry, ...existingHistory];
+
+  await updateDoc(doc(db, 'clients', client.id), {
+    durationMonths: nextTotal,
+    renewalHistory: nextHistory,
+    lastRenewedAt: renewalEntry.renewedAt,
+    status: 'Active',
+  });
+
+  return { durationMonths: nextTotal, renewalHistory: nextHistory, entry: renewalEntry };
 }
 

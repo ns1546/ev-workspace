@@ -11,11 +11,21 @@ export function useLongPressManager({ delay = 420, moveThreshold = 12 } = {}) {
   const startPosRef = useRef({ x: 0, y: 0 });
   const firedRef = useRef(false);
 
+  const resetTimerRef = useRef(null);
+
   const clear = () => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+  };
+
+  const scheduleFiredReset = () => {
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => {
+      firedRef.current = false;
+      resetTimerRef.current = null;
+    }, 320);
   };
 
   const bind = (onLongPress) => ({
@@ -26,6 +36,7 @@ export function useLongPressManager({ delay = 420, moveThreshold = 12 } = {}) {
       clear();
       timerRef.current = setTimeout(() => {
         firedRef.current = true;
+        scheduleFiredReset();
         try {
           if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(18);
         } catch {
@@ -44,15 +55,18 @@ export function useLongPressManager({ delay = 420, moveThreshold = 12 } = {}) {
     },
     onTouchEnd: () => {
       clear();
+      if (firedRef.current) scheduleFiredReset();
     },
     onTouchCancel: () => {
       clear();
+      firedRef.current = false;
     },
     onContextMenu: (e) => {
       // Prevent native browser context menu on mobile long-press
       e.preventDefault();
       clear();
       firedRef.current = true;
+      scheduleFiredReset();
       onLongPress?.(e);
     },
   });

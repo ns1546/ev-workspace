@@ -106,20 +106,37 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { Keyboard } from '@capacitor/keyboard';
 import { App as CapacitorApp } from '@capacitor/app';
 
+const TAB_ORDER = {
+  dashboard: 0,
+  evoboard: 1,
+  whatsapp: 2,
+  mailbox: 2,
+  myday: 3,
+  clients: 4,
+  calendar: 5,
+  reports: 6,
+};
+
 const App = () => {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isControlCenterOpen, setIsControlCenterOpen] = useState(false);
   const [activeMenu, _setActiveMenu] = useState('dashboard');
-  const [isPending, startTransition] = useTransition();
+  const [navDirection, setNavDirection] = useState(0);
+  const mainScrollRef = React.useRef(null);
 
-  const setActiveMenu = (menu) => {
-    if (activeMenu !== menu) {
+  const setActiveMenu = React.useCallback((menu) => {
+    _setActiveMenu((prev) => {
+      if (prev === menu) return prev;
+      const prevIdx = TAB_ORDER[prev] ?? 4;
+      const nextIdx = TAB_ORDER[menu] ?? 4;
+      setNavDirection(nextIdx === prevIdx ? 0 : nextIdx > prevIdx ? 1 : -1);
       window.history.pushState({ menu }, '', `#${menu}`);
-      startTransition(() => {
-        _setActiveMenu(menu);
-      });
-    }
-  };
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = 0;
+      }
+      return menu;
+    });
+  }, []);
 
   React.useEffect(() => {
     // Initial history state
@@ -136,11 +153,13 @@ const App = () => {
       // First, dispatch a global event to close any open modals (if they are listening)
       window.dispatchEvent(new CustomEvent('close-modals'));
 
-      // Then restore the active menu if available in state
+      // Then restore the active menu immediately (no startTransition stall!)
       if (event.state && event.state.menu) {
-        startTransition(() => {
-          _setActiveMenu(event.state.menu);
-        });
+        setNavDirection(-1);
+        _setActiveMenu(event.state.menu);
+        if (mainScrollRef.current) {
+          mainScrollRef.current.scrollTop = 0;
+        }
       }
     };
 
@@ -799,7 +818,7 @@ const App = () => {
         </header>
 
         {/* Dynamic Workspace Content */}
-        <main className={`main-content glass-panel ${isFullHeight ? 'full-height-mobile' : ''}`} style={{ flex: 1, overflowY: 'auto', position: 'relative', padding: isMobile ? (isFullHeight ? '0' : '16px') : '30px' }}>
+        <main ref={mainScrollRef} className={`main-content glass-panel ${isFullHeight ? 'full-height-mobile' : ''}`} style={{ flex: 1, overflowY: 'auto', position: 'relative', padding: isMobile ? (isFullHeight ? '0' : '16px') : '30px' }}>
           <GlobalErrorBoundary key={activeMenu}>
             {!hasPageAccess(userData, activeMenu) ? (
               <div style={{ padding: '40px 20px', textAlign: 'center', maxWidth: 420, margin: '40px auto', background: '#FFFFFF', borderRadius: 20, border: '1px solid rgba(15,23,42,0.08)', boxShadow: '0 4px 16px rgba(15,23,42,0.05)' }}>
@@ -813,7 +832,7 @@ const App = () => {
                 </button>
               </div>
             ) : (
-              <MotionPage pageKey={activeMenu} fullHeight={isFullHeight || ['evoboard', 'clients', 'calendar'].includes(activeMenu)}>
+              <MotionPage pageKey={activeMenu} direction={navDirection} fullHeight={isFullHeight || ['evoboard', 'clients', 'calendar'].includes(activeMenu)}>
                 {activeMenu === 'dashboard' && <Dashboard />}
                 {activeMenu === 'linkhub' && <LinkHub />}
                 {activeMenu === 'myday' && <MyDay />}
