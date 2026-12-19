@@ -19,6 +19,7 @@ import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import MobileBottomSheet from '../components/MobileBottomSheet';
 import { showSmartToast } from '../utils/themeManager';
+import { exportGoogleClientMonthlyPdf } from '../utils/googleReportEngine';
 import {
   computeBillingWindow,
   computeContractSummary,
@@ -305,68 +306,15 @@ export default function ClientMonthlyReportPanel({
     }
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     try {
-      const pdf = new jsPDF();
-      pdf.setFontSize(20);
-      pdf.setTextColor(11, 87, 208);
-      pdf.text('EVORISE SOLUTIONS', 14, 20);
-
-      pdf.setFontSize(13);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(`Monthly Service Delivery Report — ${client.name}`, 14, 29);
-
-      pdf.setFontSize(10);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text(`Service Period: ${report.cycleLabel}`, 14, 36);
-      pdf.text(
-        `Contract: ${contract.usedMonths}/${contract.totalMonths} months used (${contract.remainingMonths} remaining)   |   Generated: ${new Date().toLocaleDateString()}`,
-        14,
-        42
-      );
-
-      const s = report.summary;
-      pdf.setFontSize(11);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(
-        `Package: ${s.totalPackageCommitted}   |   Extra Given: +${s.totalExtrasAll}   |   Delivered: ${s.totalDelivered}   |   Pending: ${s.totalPending}   (${s.completionPct}%)`,
-        14,
-        52
-      );
-
-      const rows = [
-        ...report.packageRows.map((r) => [
-          r.serviceName,
-          'Package',
-          String(r.packageQty),
-          r.extraQty > 0 ? `+${r.extraQty}` : '0',
-          String(r.deliveredQty),
-          String(r.pendingQty),
-          `${r.completionPct}%`,
-        ]),
-        ...report.extraServiceRows.map((r) => [
-          r.serviceName,
-          'Extra Service',
-          '0',
-          `+${r.qty}`,
-          String(r.deliveredQty),
-          String(r.pendingQty),
-          `${r.completionPct}%`,
-        ]),
-      ];
-
-      autoTable(pdf, {
-        startY: 59,
-        head: [['Service', 'Type', 'Package Qty', 'Extra Qty', 'Delivered', 'Pending', 'Progress']],
-        body: rows.length > 0 ? rows : [['No services recorded', '-', '0', '0', '0', '0', '0%']],
-        theme: 'grid',
-        headStyles: { fillColor: [11, 87, 208] },
-        styles: { fontSize: 9.5 },
+      const res = await exportGoogleClientMonthlyPdf({
+        clientName: client?.name || 'Client',
+        report,
+        contract,
+        preparedBy: actorName,
       });
-
-      const safeName = String(client.name || 'Client').replace(/[^a-zA-Z0-9_-]/g, '_');
-      pdf.save(`Evorise_Monthly_Report_${safeName}_${report.cycleId || 'current'}.pdf`);
-      showSmartToast('Monthly PDF report exported');
+      showSmartToast(res?.savedPath ? `Saved: ${res.savedPath}` : 'Executive PDF report saved');
     } catch (err) {
       console.error(err);
       showSmartToast('PDF export failed');
