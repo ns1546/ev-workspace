@@ -32,8 +32,52 @@ const NotificationCenter = () => {
   const [composeOpen, setComposeOpen] = useState(false);
   const [form, setForm] = useState({ title: '', body: '', type: 'info', module: 'evoboard', targetUid: 'all', speakAloud: false, fullScreen: false, persistentEscalation: false });
   const [sending, setSending] = useState(false);
+  const [pushTestStatus, setPushTestStatus] = useState('');
+  const [pushTesting, setPushTesting] = useState(false);
   const nativeActive = isNativeKotlinApp();
   const shieldHealth = React.useMemo(() => (nativeActive ? getNativeShieldHealth() : null), [nativeActive, filter]);
+  const pushDiag = React.useMemo(() => {
+    if (!nativeActive || !window.EvoriseNative?.getPushDiagnosticsJson) return null;
+    try {
+      return JSON.parse(window.EvoriseNative.getPushDiagnosticsJson());
+    } catch {
+      return null;
+    }
+  }, [nativeActive, pushTestStatus]);
+
+  const handleTestPushMyPhone = async () => {
+    if (!currentUser?.uid || pushTesting) return;
+    setPushTesting(true);
+    setPushTestStatus('Checking push channel...');
+    try {
+      try { window.EvoriseNative?.retryFcmRegistration?.(); } catch { /* ignore */ }
+      const pushUrl = window.location.hostname === 'localhost' || window.location.protocol === 'file:'
+        ? 'https://evorise-workspace.netlify.app/.netlify/functions/sendPush'
+        : '/.netlify/functions/sendPush';
+      const res = await fetch(pushUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Evorise Push Test',
+          body: 'Background push delivery is active on your phone!',
+          targetUid: currentUser.uid,
+          data: { type: 'reminder', module: 'notifications', id: `test_${Date.now()}` },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success && data.successCount > 0) {
+        setPushTestStatus(`Delivered to ${data.successCount} device(s)`);
+      } else if (data.message && data.message.includes('No tokens')) {
+        setPushTestStatus('No FCM token registered on this phone yet (see Firebase setup)');
+      } else {
+        setPushTestStatus(data.error || data.message || `Server status ${res.status}`);
+      }
+    } catch (err) {
+      setPushTestStatus(`Push test failed: ${err?.message || 'Network error'}`);
+    } finally {
+      setPushTesting(false);
+    }
+  };
 
   const filtered = notifications.filter(n => {
     if (filter === 'unread') return !n.readBy?.includes(currentUser?.uid);
@@ -104,6 +148,49 @@ const NotificationCenter = () => {
         </div>
 
         {/* ── Native Alert Shield & Power Lab Upgrade Banner ──────── */}
+        {nativeActive && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
+            <div
+              style={{
+                background: '#FFFFFF',
+                borderRadius: 14,
+                padding: '10px 12px',
+                border: '1px solid rgba(15,23,42,0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0F172A' }}>
+                  Phone Push Status: {pushDiag?.hasFcmToken ? 'FCM Ready' : 'Fallback Watchdog'}
+                </div>
+                <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                  {pushTestStatus || (pushDiag?.fcmError ? `FCM note: ${pushDiag.fcmError}` : 'Tap Test Push to verify closed-app delivery')}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={pushTesting}
+                onClick={handleTestPushMyPhone}
+                style={{
+                  background: '#0066CC',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: 9,
+                  padding: '7px 11px',
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {pushTesting ? 'Testing...' : 'Test Push'}
+              </button>
+            </div>
+          </div>
+        )}
         {nativeActive && (
           <div
             onClick={() => openNativePowerLab()}

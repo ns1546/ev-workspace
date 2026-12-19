@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { db, messaging } from '../firebase';
-import { collection, onSnapshot, addDoc, updateDoc, doc, query, where, orderBy, limit, serverTimestamp, writeBatch, arrayUnion } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, setDoc, doc, query, where, orderBy, limit, serverTimestamp, writeBatch, arrayUnion } from 'firebase/firestore';
 import { getToken } from 'firebase/messaging';
 import { useAuth } from './AuthContext';
 import { Capacitor } from '@capacitor/core';
@@ -116,9 +116,10 @@ export const NotificationProvider = ({ children }) => {
       });
       PushNotifications.addListener('registration', (token) => {
         console.log('Native Push Token:', token.value);
-        updateDoc(doc(db, 'users', currentUser.uid), {
-          fcmTokens: arrayUnion(token.value)
-        }).catch(e => console.warn('Failed to save native token', e));
+        setDoc(doc(db, 'users', currentUser.uid), {
+          fcmTokens: arrayUnion(token.value),
+          lastFcmTokenAt: Date.now(),
+        }, { merge: true }).catch(e => console.warn('Failed to save native token', e));
       });
       PushNotifications.addListener('pushNotificationReceived', (notification) => {
         console.log('Push received in foreground:', notification);
@@ -134,9 +135,10 @@ export const NotificationProvider = ({ children }) => {
                   .then(token => {
                     if (token) {
                       console.log('Web FCM Token generated:', token);
-                      updateDoc(doc(db, 'users', currentUser.uid), {
-                        fcmTokens: arrayUnion(token)
-                      }).catch(e => console.warn('Failed to save PWA token', e));
+                      setDoc(doc(db, 'users', currentUser.uid), {
+                        fcmTokens: arrayUnion(token),
+                        lastFcmTokenAt: Date.now(),
+                      }, { merge: true }).catch(e => console.warn('Failed to save PWA token', e));
                     }
                   }).catch(err => console.warn('FCM token fetch failed', err));
               }
