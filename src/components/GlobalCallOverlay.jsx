@@ -25,7 +25,7 @@ const GlobalCallOverlay = () => {
         .filter(d =>
           d.status === 'ringing' &&
           d.callerId !== currentUser.uid &&
-          (now - (d.lastPing || d.createdAt)) < 12000 &&
+          Math.abs(now - (d.lastPing || d.createdAt || 0)) < 45000 &&
           (d.targetUid === 'all' || d.targetUid === currentUser.uid)
         )
         .sort((a, b) => b.createdAt - a.createdAt);

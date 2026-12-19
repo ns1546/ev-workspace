@@ -25,7 +25,29 @@ const ICE = {
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:global.stun.twilio.com:3478' },
-  ]
+    // OpenRelay TURN servers (UDP + TCP + TLS 443) so 4G/5G mobile <-> Wi-Fi/PC calls punch through CGNAT/firewalls
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+  ],
+  iceCandidatePoolSize: 6,
 };
 
 const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
@@ -47,9 +69,12 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
   const screenStreamRef = useRef(null);
   const localVideoRef   = useRef(null);
   const peersRef        = useRef({});       // uid → RTCPeerConnection
+  const remoteStreamMap = useRef({});       // uid → MediaStream (accumulates tracks even when e.streams is empty)
+  const pendingIceRef   = useRef({});       // uid → RTCIceCandidateInit[] queued until remoteDescription is set
   const handledSigs     = useRef(new Set()); // prevent double-processing
   const cleanups        = useRef([]);
   const mountedRef      = useRef(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   // ─── Build / get peer connection ──────────────────────────────────────────
   function makePeer(uid) {
@@ -60,15 +85,33 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
 
     // attach local tracks
     const stream = localStreamRef.current;
-    if (stream) stream.getTracks().forEach(t => pc.addTrack(t, stream));
+    if (stream) {
+      stream.getTracks().forEach(t => pc.addTrack(t, stream));
+    } else {
+      // Listen-only fallback: still negotiate receive transceivers so remote audio/video arrives
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+        if (callType === 'video') pc.addTransceiver('video', { direction: 'recvonly' });
+      } catch { /* ignore */ }
+    }
 
-    // receive remote tracks
+    // receive remote tracks (handles both e.streams[0] and track-only events)
     pc.ontrack = e => {
-      const [rs] = e.streams;
-      if (rs && mountedRef.current) {
-        setRemoteStreams(prev => ({ ...prev, [uid]: rs }));
-        setStatus('Connected');
+      if (!mountedRef.current) return;
+      let rs = e.streams?.[0];
+      if (!rs) {
+        if (!remoteStreamMap.current[uid]) {
+          remoteStreamMap.current[uid] = new MediaStream();
+        }
+        rs = remoteStreamMap.current[uid];
+        if (e.track && !rs.getTracks().some(t => t.id === e.track.id)) {
+          rs.addTrack(e.track);
+        }
+      } else {
+        remoteStreamMap.current[uid] = rs;
       }
+      setRemoteStreams(prev => ({ ...prev, [uid]: rs }));
+      setStatus('Connected');
     };
 
     // send ICE candidates
@@ -84,10 +127,25 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
 
     pc.onconnectionstatechange = () => {
       console.log('[WebRTC] peer state with', uid, '→', pc.connectionState);
-      if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+      if (pc.connectionState === 'connected' && mountedRef.current) {
+        setStatus('Connected');
+      } else if (pc.connectionState === 'failed') {
+        try { pc.restartIce(); } catch { /* ignore */ }
+        setTimeout(() => {
+          if (peersRef.current[uid] === pc && ['failed', 'closed'].includes(pc.connectionState)) {
+            try { pc.close(); } catch { /* ignore */ }
+            delete peersRef.current[uid];
+            delete remoteStreamMap.current[uid];
+            if (mountedRef.current) {
+              setRemoteStreams(prev => { const n = { ...prev }; delete n[uid]; return n; });
+            }
+          }
+        }, 6000);
+      } else if (pc.connectionState === 'closed') {
         delete peersRef.current[uid];
+        delete remoteStreamMap.current[uid];
         if (mountedRef.current) {
-          setRemoteStreams(prev => { const n={...prev}; delete n[uid]; return n; });
+          setRemoteStreams(prev => { const n = { ...prev }; delete n[uid]; return n; });
         }
       }
     };
@@ -101,12 +159,28 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
     return pc;
   }
 
+  async function flushPendingIce(uid, pc) {
+    const queue = pendingIceRef.current[uid];
+    if (!queue || queue.length === 0) return;
+    pendingIceRef.current[uid] = [];
+    for (const candidateInit of queue) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidateInit));
+      } catch (err) {
+        console.warn('[WebRTC] queued ICE failed:', err?.message);
+      }
+    }
+  }
+
   // ─── Send offer to a remote uid ───────────────────────────────────────────
   async function sendOffer(uid) {
     console.log('[WebRTC] sending offer to', uid);
     const pc = makePeer(uid);
     try {
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: callType === 'video',
+      });
       await pc.setLocalDescription(offer);
       await addDoc(collection(db, `calls/${roomId}/signals`), {
         sender: currentUser.uid, target: uid,
@@ -129,7 +203,14 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
     const pc = makePeer(sender);
     try {
       if (type === 'offer') {
+        // Glare handling: if both peers sent offers simultaneously, polite peer (higher uid) rolls back
+        if (pc.signalingState !== 'stable') {
+          const isPolite = currentUser.uid > sender;
+          if (!isPolite) return;
+          await pc.setLocalDescription({ type: 'rollback' });
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(data)));
+        await flushPendingIce(sender, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await addDoc(collection(db, `calls/${roomId}/signals`), {
@@ -138,17 +219,17 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
         });
         console.log('[WebRTC] answer sent to', sender);
       } else if (type === 'answer') {
-        if (pc.signalingState !== 'stable') {
+        if (pc.signalingState === 'have-local-offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(data)));
+          await flushPendingIce(sender, pc);
         }
       } else if (type === 'ice') {
-        if (pc.remoteDescription) {
-          await pc.addIceCandidate(new RTCIceCandidate(JSON.parse(data)));
+        const candidateInit = JSON.parse(data);
+        if (pc.remoteDescription && pc.remoteDescription.type) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidateInit));
         } else {
-          // Queue it for later — remote description not set yet
-          setTimeout(() => {
-            pc.remoteDescription && pc.addIceCandidate(new RTCIceCandidate(JSON.parse(data))).catch(() => {});
-          }, 2000);
+          if (!pendingIceRef.current[sender]) pendingIceRef.current[sender] = [];
+          pendingIceRef.current[sender].push(candidateInit);
         }
       }
     } catch (e) { console.error('[WebRTC] processSignal error', type, e.message); }
@@ -170,25 +251,18 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
         });
       } catch (e) {
         console.warn('[WebRTC] primary getUserMedia failed:', e.name, e.message);
-        if (callType === 'video') {
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            if (mountedRef.current) {
-              setIsVideoOff(true);
-              setMediaNotice('Camera unavailable — joined with Audio only');
-            }
-          } catch (audioErr) {
-            console.warn('[WebRTC] audio fallback failed:', audioErr.name, audioErr.message);
-            if (mountedRef.current) {
-              setIsMuted(true);
-              setIsVideoOff(true);
-              setMediaNotice('Mic/Camera permission needed — joined in listen-only mode');
-            }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          if (mountedRef.current && callType === 'video') {
+            setIsVideoOff(true);
+            setMediaNotice('Camera unavailable — joined with Audio only');
           }
-        } else {
+        } catch (audioErr) {
+          console.warn('[WebRTC] audio fallback failed:', audioErr.name, audioErr.message);
           if (mountedRef.current) {
             setIsMuted(true);
-            setMediaNotice('Mic permission needed — joined in listen-only mode');
+            setIsVideoOff(true);
+            setMediaNotice('Mic/Camera permission needed — joined in listen-only mode');
           }
         }
       }
@@ -443,6 +517,23 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
         <span style={{color:'#94a3b8',fontSize:11.5,fontWeight:600,flexShrink:0}}>{status}</span>
       </div>
 
+      {audioBlocked && (
+        <button
+          type="button"
+          onClick={() => {
+            document.querySelectorAll('audio, video').forEach((el) => {
+              if (!el.muted) el.play?.().catch(() => {});
+            });
+            setAudioBlocked(false);
+          }}
+          style={{
+            background: '#10b981', color: '#fff', border: 'none', padding: '10px 14px',
+            fontSize: 13, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
+          }}
+        >
+          Tap here to enable call audio
+        </button>
+      )}
       {mediaNotice && (
         <div style={{ background: 'rgba(245,158,11,0.18)', borderBottom: '1px solid rgba(245,158,11,0.35)', color: '#FDE68A', padding: '8px 14px', fontSize: 12, fontWeight: 600, textAlign: 'center', flexShrink: 0 }}>
           {mediaNotice}
@@ -480,9 +571,10 @@ const WebRTCCallRoom = ({ roomId, callType, onLeave }) => {
               isFullScreen={fullScreenId===uid}
               hidden={!!(fullScreenId&&fullScreenId!==uid)}
               onClick={() => setFullScreenId(f => f===uid?null:uid)}
+              onAudioBlocked={() => setAudioBlocked(true)}
             />
           ) : (
-            <Avatar key={uid} name={participants[uid]?.name||'Participant'} color="#8b5cf6" muted={false} stream={stream}/>
+            <Avatar key={uid} name={participants[uid]?.name||'Participant'} color="#8b5cf6" muted={false} stream={stream} onAudioBlocked={() => setAudioBlocked(true)}/>
           )
         )}
 
@@ -559,12 +651,15 @@ function Label({ children }) {
   );
 }
 
-function Avatar({ name, color, muted, stream }) {
+function Avatar({ name, color, muted, stream, onAudioBlocked }) {
   const audioRef = useRef(null);
   
   useEffect(() => {
-    if (audioRef.current && stream && audioRef.current.srcObject !== stream) {
-      audioRef.current.srcObject = stream;
+    if (audioRef.current && stream) {
+      if (audioRef.current.srcObject !== stream) {
+        audioRef.current.srcObject = stream;
+      }
+      audioRef.current.play?.().catch(() => onAudioBlocked?.());
     }
   }, [stream]);
 
@@ -588,11 +683,14 @@ function Avatar({ name, color, muted, stream }) {
   );
 }
 
-function RemoteTile({ stream, label, isFullScreen, hidden, onClick }) {
+function RemoteTile({ stream, label, isFullScreen, hidden, onClick, onAudioBlocked }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (ref.current && stream && ref.current.srcObject !== stream) {
-      ref.current.srcObject = stream;
+    if (ref.current && stream) {
+      if (ref.current.srcObject !== stream) {
+        ref.current.srcObject = stream;
+      }
+      ref.current.play?.().catch(() => onAudioBlocked?.());
     }
   }, [stream]);
 

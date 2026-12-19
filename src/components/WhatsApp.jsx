@@ -208,11 +208,11 @@ const WhatsApp = () => {
     const unsubCalls = onSnapshot(collection(db, 'calls'), snap => {
       const now = Date.now();
       const calls = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-        // Only show banner for calls that have a live heartbeat ping (caller is still online)
+        // Only show banner for calls that have a live heartbeat ping (tolerant of PC/mobile clock skew)
         .filter(d =>
           d.status === 'ringing' &&
           d.callerId !== currentUser?.uid &&
-          (now - (d.lastPing || d.createdAt)) < 12000
+          Math.abs(now - (d.lastPing || d.createdAt || 0)) < 45000
         )
         .sort((a, b) => b.createdAt - a.createdAt);
       if (calls.length > 0) {
@@ -380,6 +380,7 @@ const WhatsApp = () => {
         module: 'whatsapp',
         targetUid: 'all',
         type: 'call',
+        actionUrl: roomId,
       });
     } catch (err) {
       console.error('Failed to initiate call record:', err);
