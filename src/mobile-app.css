@@ -52,7 +52,7 @@
     display: none !important;
   }
 
-  /* ── 6. MOBILE APP BAR ─────────────────────────────────────── */
+  /* ── 6. MOBILE APP BAR (Zero heavy GPU blur readbacks for 60fps scroll & low battery) ─ */
   .mobile-app-bar {
     width: 100%;
     flex-shrink: 0;
@@ -62,13 +62,22 @@
     align-items: center;
     justify-content: space-between;
     padding: max(env(safe-area-inset-top, 12px), 12px) 16px 12px 16px;
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    border-bottom: 0.5px solid rgba(0, 0, 0, 0.15);
+    background: rgba(255, 255, 255, 0.97);
+    border-bottom: 0.5px solid rgba(0, 0, 0, 0.12);
     box-shadow: none;
     position: relative;
     z-index: 50;
+  }
+
+  .glass-panel,
+  .main-content.glass-panel {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .evo-mob-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 112px;
   }
 
   .mobile-app-bar__left {

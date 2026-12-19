@@ -59,24 +59,24 @@ export const NotificationProvider = ({ children }) => {
       setTaskBadges({ myday: regularMyDay + stageMyDay, evoboard: evoboardCount });
     };
 
-    const unsubTasks = onSnapshot(collection(db, 'tasks'), (snap) => {
-      regularMyDay = 0;
-      evoboardCount = 0;
-      snap.forEach(d => {
-        const t = d.data();
-        const isDone = t.status === 'Done' || t.status === 'Completed' || t.status === 'Late Submit' || t.status === 'pending_edit';
-        if (!isDone) {
-          // Exclude delivery_stage mirror tasks so badge matches MyDay To Do (N) 1:1
+    const unsubTasks = onSnapshot(
+      query(collection(db, 'tasks'), where('status', 'not-in', ['Done', 'Completed', 'Late Submit', 'pending_edit'])),
+      (snap) => {
+        regularMyDay = 0;
+        evoboardCount = 0;
+        snap.forEach(d => {
+          const t = d.data();
           if (t.assigneeId === currentUser.uid && t.type !== 'delivery_stage') {
             regularMyDay++;
           }
           if (!t.assigneeId && t.type !== 'delivery_stage') {
             evoboardCount++;
           }
-        }
-      });
-      syncBadges();
-    });
+        });
+        syncBadges();
+      },
+      () => {}
+    );
 
     const now = new Date();
     const currentCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;

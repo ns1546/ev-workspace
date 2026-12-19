@@ -1,4 +1,4 @@
-import React, { useState, useTransition, useEffect } from 'react';
+import React, { useState, useTransition, useEffect, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import LumaSpin from './components/ui/LumaSpin';
@@ -57,31 +57,11 @@ import { useAuth } from './contexts/AuthContext';
 import { useNotifications } from './contexts/NotificationContext';
 import { useSettings } from './contexts/SettingsContext';
 
-import EvoBoard from './components/EvoBoard';
-import WhatsApp from './components/WhatsApp';
-import Mailbox from './components/Mailbox';
-import TeamDirectory from './components/TeamDirectory';
-import CalendarView from './components/CalendarView';
-import InstantWork from './components/InstantWork';
-import SystemSettings from './components/SystemSettings';
-import ClientManagement from './components/ClientManagement';
 import Dashboard from './components/Dashboard';
-import EvoNotes from './components/EvoNotes';
-import NotificationCenter from './components/NotificationCenter';
-import SessionLogs from './components/SessionLogs';
-import PerformancePage from './components/PerformancePage';
-import ReportsPage from './components/ReportsPage';
-import NoticeBoard from './components/NoticeBoard';
 import GlobalToastOverlay from './components/GlobalToastOverlay';
 import ErrorLogsPage, { GlobalErrorBoundary } from './components/ErrorLogsPage';
-import MyDay from './components/MyDay';
-import Meetings from './components/Meetings';
 import GlobalCallOverlay from './components/GlobalCallOverlay';
-import WebRTCCallRoom from './components/WebRTCCallRoom';
-import DatabaseView from './components/DatabaseView';
-import AdvancedAnalytics from './components/AdvancedAnalytics';
 import UserProfileModal from './components/UserProfileModal';
-import ArchiveTrash from './components/ArchiveTrash';
 import GlobalCommandPalette from './components/GlobalCommandPalette';
 import UnifiedCreateWorkModal from './components/UnifiedCreateWorkModal';
 import MobileBottomSheet from './components/MobileBottomSheet';
@@ -98,9 +78,31 @@ import InstallAppPrompt from './components/InstallAppPrompt';
 import AppUpdatePrompt from './components/AppUpdatePrompt';
 import DeliverySyncService from './delivery/DeliverySyncService';
 import { APP_VERSION } from './utils/appVersion';
-import LinkHub from './components/LinkHub';
 import ControlCenter from './components/ControlCenter';
-import WorkAlarms from './components/WorkAlarms';
+
+// Code-split secondary workspace pages so initial mobile startup JS & RAM drop dramatically
+const EvoBoard = lazy(() => import('./components/EvoBoard'));
+const WhatsApp = lazy(() => import('./components/WhatsApp'));
+const Mailbox = lazy(() => import('./components/Mailbox'));
+const TeamDirectory = lazy(() => import('./components/TeamDirectory'));
+const CalendarView = lazy(() => import('./components/CalendarView'));
+const InstantWork = lazy(() => import('./components/InstantWork'));
+const SystemSettings = lazy(() => import('./components/SystemSettings'));
+const ClientManagement = lazy(() => import('./components/ClientManagement'));
+const EvoNotes = lazy(() => import('./components/EvoNotes'));
+const NotificationCenter = lazy(() => import('./components/NotificationCenter'));
+const SessionLogs = lazy(() => import('./components/SessionLogs'));
+const PerformancePage = lazy(() => import('./components/PerformancePage'));
+const ReportsPage = lazy(() => import('./components/ReportsPage'));
+const NoticeBoard = lazy(() => import('./components/NoticeBoard'));
+const MyDay = lazy(() => import('./components/MyDay'));
+const Meetings = lazy(() => import('./components/Meetings'));
+const WebRTCCallRoom = lazy(() => import('./components/WebRTCCallRoom'));
+const DatabaseView = lazy(() => import('./components/DatabaseView'));
+const AdvancedAnalytics = lazy(() => import('./components/AdvancedAnalytics'));
+const ArchiveTrash = lazy(() => import('./components/ArchiveTrash'));
+const LinkHub = lazy(() => import('./components/LinkHub'));
+const WorkAlarms = lazy(() => import('./components/WorkAlarms'));
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Keyboard } from '@capacitor/keyboard';
@@ -833,30 +835,38 @@ const App = () => {
               </div>
             ) : (
               <MotionPage pageKey={activeMenu} direction={navDirection} fullHeight={isFullHeight || ['evoboard', 'clients', 'calendar'].includes(activeMenu)}>
-                {activeMenu === 'dashboard' && <Dashboard />}
-                {activeMenu === 'linkhub' && <LinkHub />}
-                {activeMenu === 'myday' && <MyDay />}
-                {activeMenu === 'evonotes' && <EvoNotes />}
-                {activeMenu === 'clients' && <ClientManagement />}
-                {activeMenu === 'evoboard' && <EvoBoard />}
-                {activeMenu === 'meetings' && <Meetings />}
-                {activeMenu === 'whatsapp' && <WhatsApp />}
-                {activeMenu === 'mailbox' && <Mailbox />}
-                {activeMenu === 'team' && <TeamDirectory />}
-                {activeMenu === 'calendar' && <CalendarView />}
-                {activeMenu === 'instant' && <InstantWork />}
-                {activeMenu === 'settings' && <SystemSettings />}
-                {activeMenu === 'notifications' && <NotificationCenter />}
-                {activeMenu === 'sessionlogs' && <SessionLogs />}
-                {activeMenu === 'noticeboard' && <NoticeBoard />}
-                {activeMenu === 'performance' && <PerformancePage />}
-                {activeMenu === 'reports' && <ReportsPage />}
-                {activeMenu === 'analytics' && <AdvancedAnalytics />}
-                {activeMenu === 'database' && <DatabaseView />}
-                {activeMenu === 'archive' && <ArchiveTrash />}
-                {activeMenu === 'errorlogs' && <ErrorLogsPage />}
-                {activeMenu === 'alarms' && <WorkAlarms />}
-                {activeMenu === 'devicesync' && <DeviceSyncHub />}
+                <Suspense
+                  fallback={
+                    <div style={{ flex: 1, minHeight: 240, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <LumaSpin size={38} stroke={2.6} duration={2.1} variant="light" />
+                    </div>
+                  }
+                >
+                  {activeMenu === 'dashboard' && <Dashboard />}
+                  {activeMenu === 'linkhub' && <LinkHub />}
+                  {activeMenu === 'myday' && <MyDay />}
+                  {activeMenu === 'evonotes' && <EvoNotes />}
+                  {activeMenu === 'clients' && <ClientManagement />}
+                  {activeMenu === 'evoboard' && <EvoBoard />}
+                  {activeMenu === 'meetings' && <Meetings />}
+                  {activeMenu === 'whatsapp' && <WhatsApp />}
+                  {activeMenu === 'mailbox' && <Mailbox />}
+                  {activeMenu === 'team' && <TeamDirectory />}
+                  {activeMenu === 'calendar' && <CalendarView />}
+                  {activeMenu === 'instant' && <InstantWork />}
+                  {activeMenu === 'settings' && <SystemSettings />}
+                  {activeMenu === 'notifications' && <NotificationCenter />}
+                  {activeMenu === 'sessionlogs' && <SessionLogs />}
+                  {activeMenu === 'noticeboard' && <NoticeBoard />}
+                  {activeMenu === 'performance' && <PerformancePage />}
+                  {activeMenu === 'reports' && <ReportsPage />}
+                  {activeMenu === 'analytics' && <AdvancedAnalytics />}
+                  {activeMenu === 'database' && <DatabaseView />}
+                  {activeMenu === 'archive' && <ArchiveTrash />}
+                  {activeMenu === 'errorlogs' && <ErrorLogsPage />}
+                  {activeMenu === 'alarms' && <WorkAlarms />}
+                  {activeMenu === 'devicesync' && <DeviceSyncHub />}
+                </Suspense>
               </MotionPage>
             )}
           </GlobalErrorBoundary>
@@ -1249,11 +1259,13 @@ const App = () => {
       )}
       {!activeWebRTCCall && <GlobalCallOverlay />}
       {activeWebRTCCall && (
-        <WebRTCCallRoom 
-          roomId={activeWebRTCCall.roomId} 
-          callType={activeWebRTCCall.type} 
-          onLeave={() => setActiveWebRTCCall(null)} 
-        />
+        <Suspense fallback={null}>
+          <WebRTCCallRoom 
+            roomId={activeWebRTCCall.roomId} 
+            callType={activeWebRTCCall.type} 
+            onLeave={() => setActiveWebRTCCall(null)} 
+          />
+        </Suspense>
       )}
       <GlobalCommandPalette />
       <UnifiedCreateWorkModal />
