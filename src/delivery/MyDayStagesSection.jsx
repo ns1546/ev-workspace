@@ -18,7 +18,15 @@ import MobileBottomSheet from '../components/MobileBottomSheet';
  * - If a user owns all 3 stages of a task, ALL their stages appear grouped together in ONE clean card.
  * - If different users own different stages, completing a stage automatically hands off to the next user.
  */
-export default function MyDayStagesSection({ users = [], searchQuery = '', onToast, onCountChange }) {
+export default function MyDayStagesSection({
+  users = [],
+  searchQuery = '',
+  selectedMonth = 'all', // 'all' | 'YYYY-MM'
+  sortBy = 'priority',
+  allowQuickSubmit = false,
+  onToast,
+  onCountChange,
+}) {
   const { currentUser, userData } = useAuth();
   const { sendNotification } = useNotifications();
   const [deliverables, setDeliverables] = useState([]);
@@ -31,10 +39,13 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
   const isManager = isUserAdmin(userData) || role === 'manager' || role === 'lead';
 
   useEffect(() => {
-    if (!currentUser?.uid) return;
-    const cycle = formatCycle(new Date());
+    if (!currentUser?.uid) return undefined;
+    const qRef =
+      selectedMonth && selectedMonth !== 'all'
+        ? query(collection(db, 'deliverables'), where('cycle', '==', selectedMonth))
+        : collection(db, 'deliverables');
     const unsub = onSnapshot(
-      query(collection(db, 'deliverables'), where('cycle', '==', cycle)),
+      qRef,
       (snap) => {
         const list = [];
         snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
@@ -43,7 +54,7 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
       () => {}
     );
     return () => unsub();
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, selectedMonth]);
 
   const userNameMap = useMemo(() => {
     const map = {};
@@ -72,12 +83,24 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
         return true;
       })
       .sort((a, b) => {
+        if (sortBy === 'client') {
+          return String(a.clientName || '').localeCompare(String(b.clientName || ''));
+        }
+        if (sortBy === 'due_date') {
+          return String(a.publishDate || '9999').localeCompare(String(b.publishDate || '9999'));
+        }
+        if (sortBy === 'oldest') {
+          return (a.createdAt || 0) - (b.createdAt || 0);
+        }
+        if (sortBy === 'newest') {
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        }
         const aMyActive = (a.stages || []).some((s) => s.key === a.currentStage && s.ownerId === uid) ? 0 : 1;
         const bMyActive = (b.stages || []).some((s) => s.key === b.currentStage && s.ownerId === uid) ? 0 : 1;
         if (aMyActive !== bMyActive) return aMyActive - bMyActive;
         return String(a.publishDate || '9999').localeCompare(String(b.publishDate || '9999'));
       });
-  }, [deliverables, currentUser?.uid, searchQuery]);
+  }, [deliverables, currentUser?.uid, searchQuery, sortBy]);
 
   useEffect(() => {
     onCountChange?.(myDeliverables.length);
@@ -87,6 +110,10 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
 
   const handleComplete = async () => {
     if (!activeSubmit || saving) return;
+    if (!allowQuickSubmit && !String(notes || '').trim()) {
+      onToast?.('Please write submission notes before marking done');
+      return;
+    }
     setSaving(true);
     try {
       const { deliverable, stage } = activeSubmit;
@@ -202,31 +229,45 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
                 </button>
               )}
               {isMyTurn && (
-                <>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={async () => {
-                      setSaving(true);
-                      try {
-                        const action = activeStage.needsVerify && !isManager ? 'submit_for_verify' : 'done';
-                        await performStageAction({
-                          deliverable: d,
-                          stageKey: activeStage.key,
-                          action,
-                          byUid: currentUser?.uid,
-                          byName: userData?.name || 'Team',
-                          sendNotification,
-                        });
-                        onToast?.(action === 'submit_for_verify' ? 'Submitted for verification!' : `"${activeStage.label}" Done → Next!`);
-                      } finally {
-                        setSaving(false);
-                      }
-                    }}
-                    style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
-                  >
-                    <CheckCircle2 size={14} /> Done &ldquo;{activeStage.label}&rdquo;
-                  </button>
+                allowQuickSubmit ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={async () => {
+                        setSaving(true);
+                        try {
+                          const action = activeStage.needsVerify && !isManager ? 'submit_for_verify' : 'done';
+                          await performStageAction({
+                            deliverable: d,
+                            stageKey: activeStage.key,
+                            action,
+                            byUid: currentUser?.uid,
+                            byName: userData?.name || 'Team',
+                            sendNotification,
+                          });
+                          onToast?.(action === 'submit_for_verify' ? 'Submitted for verification!' : `"${activeStage.label}" Done → Next!`);
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                    >
+                      <CheckCircle2 size={14} /> Quick Done
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveSubmit({ deliverable: d, stage: activeStage });
+                        setWorkLink(activeStage.workLink || '');
+                        setNotes(activeStage.notes || '');
+                      }}
+                      style={{ padding: '9px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Notes / Link
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={() => {
@@ -234,11 +275,11 @@ export default function MyDayStagesSection({ users = [], searchQuery = '', onToa
                       setWorkLink(activeStage.workLink || '');
                       setNotes(activeStage.notes || '');
                     }}
-                    style={{ padding: '9px 11px', borderRadius: '10px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                    style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
                   >
-                    + Link
+                    <CheckCircle2 size={14} /> Submit Notes &amp; Done
                   </button>
-                </>
+                )
               )}
             </div>
           </div>

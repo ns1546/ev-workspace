@@ -10,7 +10,8 @@ export const useSettings = () => useContext(SettingsContext);
 const DEFAULT_SETTINGS = {
   general: {
     autoLockTimeout: 'never',
-    timeFormat: '12h'
+    timeFormat: '12h',
+    allowQuickSubmit: false, // Admin-controlled: false = notes required to mark Done; true = 1-tap Quick Done allowed
   },
   security: {
     locationStrictness: 'audit', // 'strict' (blocks login) or 'audit' (tracks but does not block)

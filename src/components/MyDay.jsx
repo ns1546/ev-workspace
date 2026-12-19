@@ -5,7 +5,9 @@ import { collection, onSnapshot, doc, updateDoc, addDoc, serverTimestamp } from 
 import { useAuth } from '../contexts/AuthContext';
 import { useActivity } from '../contexts/ActivityContext';
 import { useNotifications } from '../contexts/NotificationContext';
-import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2, Plus, SlidersHorizontal, ListTodo } from 'lucide-react';
+import { useSettings } from '../contexts/SettingsContext';
+import { isUserAdmin } from '../utils/permissions';
+import { AlertCircle, CheckCircle, Target, ArrowRight, ArrowLeft, Briefcase, Clock, CheckSquare, MessageCircle, History, ChevronRight, Search, AlarmClock, ExternalLink, Link2, Plus, SlidersHorizontal, ListTodo, Zap } from 'lucide-react';
 import { normalizeWorkUrl, openWorkLink } from '../delivery/templates';
 import Pagination from './Pagination';
 import Linkify from './Linkify';
@@ -26,23 +28,13 @@ const MyDay = () => {
   const { currentUser, userData } = useAuth();
   const { logActivity } = useActivity();
   const { sendNotification } = useNotifications();
+  const { settings, updateSettings } = useSettings();
+  const isAdmin = isUserAdmin(userData);
+  const allowQuickSubmit = Boolean(settings?.general?.allowQuickSubmit);
   const isMobile = useIsMobile();
   const [tasks, setTasks] = useState([]);
   const [clients, setClients] = useState([]);
   const [users, setUsers] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [historyMode, setHistoryMode] = useState(false);
-  const [sortBy, setSortBy] = useState('priority');
-  const [activeTaskId, setActiveTaskId] = useState(null);
-  const [responseNotes, setResponseNotes] = useState('');
-  const [responseWorkLink, setResponseWorkLink] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
-  // Mobile-specific state
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
-  const [mobileDetailTask, setMobileDetailTask] = useState(null);
-  const [nowTick, setNowTick] = useState(Date.now());
   const formatLocalDateInput = (dateObj) => {
     const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
     const y = d.getFullYear();
@@ -54,7 +46,31 @@ const MyDay = () => {
     const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
+  const [selectedDate, setSelectedDate] = useState(() => formatLocalDateInput(new Date()));
+  const [selectedMonth, setSelectedMonth] = useState('all'); // 'all' | 'YYYY-MM'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [historyMode, setHistoryMode] = useState(false);
+  const [sortBy, setSortBy] = useState('priority'); // 'priority' | 'due_date' | 'client' | 'newest' | 'oldest'
 
+  const toggleQuickSubmit = async () => {
+    if (!isAdmin) return;
+    const next = !allowQuickSubmit;
+    try {
+      await updateSettings({ 'general.allowQuickSubmit': next });
+      showMyDayToast(next ? 'Quick Submit ON (1-tap Done enabled)' : 'Quick Submit OFF (Notes required to complete)');
+    } catch {
+      showMyDayToast('Could not update Quick Submit setting');
+    }
+  };
+  const [activeTaskId, setActiveTaskId] = useState(null);
+  const [responseNotes, setResponseNotes] = useState('');
+  const [responseWorkLink, setResponseWorkLink] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+  // Mobile-specific state
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileDetailTask, setMobileDetailTask] = useState(null);
+  const [nowTick, setNowTick] = useState(Date.now());
   const [alarmModalTask, setAlarmModalTask] = useState(null);
   const [alarmDate, setAlarmDate] = useState(() => formatLocalDateInput(new Date()));
   const [alarmTime, setAlarmTime] = useState(() => formatLocalTimeInput(new Date(Date.now() + 60 * 60 * 1000)));
@@ -288,7 +304,7 @@ const MyDay = () => {
        if (t.createdAt) { 
          try { 
            const d = typeof t.createdAt === 'number' ? new Date(t.createdAt) : (t.createdAt.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
-           if (!isNaN(d.getTime())) tDate = d.toISOString().split('T')[0];
+           if (!isNaN(d.getTime())) tDate = formatLocalDateInput(d);
          } catch { /* ignore invalid date */ } 
        }
        return tDate && tDate < selectedDate;
@@ -301,7 +317,7 @@ const MyDay = () => {
        if (t.createdAt) { 
          try { 
            const d = typeof t.createdAt === 'number' ? new Date(t.createdAt) : (t.createdAt.toDate ? t.createdAt.toDate() : new Date(t.createdAt));
-           if (!isNaN(d.getTime())) tDate = d.toISOString().split('T')[0];
+           if (!isNaN(d.getTime())) tDate = formatLocalDateInput(d);
          } catch { /* ignore invalid date */ } 
        }
        return tDate === selectedDate;
@@ -312,6 +328,30 @@ const MyDay = () => {
   const getMyTaskLink = (t) => t?.workLink || t?.assigneeLink || '';
   const getMyTaskNotes = (t) => t?.submissionNotes || t?.assigneeNotes || '';
 
+  const getTaskMonthKey = (t) => {
+    const raw = t?.dueDate || t?.targetDate || t?.completedAt || t?.createdAt;
+    if (!raw) return '';
+    if (typeof raw === 'string' && /^\d{4}-\d{2}/.test(raw)) return raw.slice(0, 7);
+    try {
+      const d = typeof raw === 'number' ? new Date(raw) : (raw.toDate ? raw.toDate() : new Date(raw));
+      if (isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    } catch {
+      return '';
+    }
+  };
+
+  const availableMonths = useMemo(() => {
+    const set = new Set();
+    const now = new Date();
+    set.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    myTasks.forEach((t) => {
+      const mk = getTaskMonthKey(t);
+      if (mk) set.add(mk);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [myTasks]);
+
   const wizardTasks = useMemo(() => {
     let combined = [];
     if (historyMode) {
@@ -320,18 +360,41 @@ const MyDay = () => {
       // Show ALL pending assigned tasks reliably (never hide tasks due to date mismatch)
       combined = myTasks.filter(t => !isMyTaskDone(t));
     }
+    if (selectedMonth && selectedMonth !== 'all') {
+      combined = combined.filter(t => {
+        const mk = getTaskMonthKey(t);
+        return !mk || mk === selectedMonth;
+      });
+    }
     if (searchQuery) {
-      combined = combined.filter(t => getTaskDisplayTitle(t).toLowerCase().includes(searchQuery.toLowerCase()));
+      const q = searchQuery.toLowerCase();
+      combined = combined.filter(t =>
+        getTaskDisplayTitle(t).toLowerCase().includes(q) ||
+        getClientName(t).toLowerCase().includes(q)
+      );
     }
     const getMs = (val) => {
       if (!val) return 0;
       return typeof val === 'number' ? val : (val.toDate ? val.toDate().getTime() : new Date(val).getTime());
     };
+    const getDueMs = (t) => {
+      const raw = t?.reminderDateTime || t?.deadline || t?.dueAt || t?.dueDate || t?.targetDate;
+      if (!raw) return Number.MAX_SAFE_INTEGER;
+      const ms = getMs(raw);
+      return isNaN(ms) || ms === 0 ? Number.MAX_SAFE_INTEGER : ms;
+    };
     
     combined.sort((a, b) => {
       const msA = getMs(a.createdAt);
       const msB = getMs(b.createdAt);
-      if (sortBy === 'priority') {
+      if (sortBy === 'due_date') {
+        const dA = getDueMs(a);
+        const dB = getDueMs(b);
+        if (dA !== dB) return dA - dB;
+        return msB - msA;
+      } else if (sortBy === 'client') {
+        return getClientName(a).localeCompare(getClientName(b));
+      } else if (sortBy === 'priority') {
         const pMap = { 'High': 3, 'Medium': 2, 'Low': 1, '': 0, undefined: 0 };
         if (pMap[a.priority] !== pMap[b.priority]) return pMap[b.priority] - pMap[a.priority];
         return msB - msA;
@@ -341,7 +404,7 @@ const MyDay = () => {
       return msB - msA; // newest fallback
     });
     return combined;
-  }, [myTasks, sortBy, searchQuery, historyMode]);
+  }, [myTasks, sortBy, searchQuery, historyMode, selectedMonth]);
 
   const paginatedQueue = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -384,9 +447,19 @@ const MyDay = () => {
     const targetTask = (!overrideTask || isEvent) ? activeTask : overrideTask;
     if (!targetTask) return;
     const isActiveSheet = targetTask.id === activeTask?.id || targetTask.id === mobileDetailTask?.id;
-    const cleanNotes = isActiveSheet ? responseNotes : getMyTaskNotes(targetTask);
+    const cleanNotes = String(isActiveSheet ? responseNotes : getMyTaskNotes(targetTask) || '').trim();
+    if (!allowQuickSubmit && !cleanNotes) {
+      showMyDayToast('Please write submission notes before marking done');
+      if (isMobile && !mobileDetailOpen) {
+        setMobileDetailTask(targetTask);
+        setResponseNotes(getMyTaskNotes(targetTask));
+        setResponseWorkLink(getMyTaskLink(targetTask));
+        setMobileDetailOpen(true);
+      }
+      return;
+    }
     const cleanLink = isActiveSheet ? normalizeWorkUrl(responseWorkLink) : getMyTaskLink(targetTask);
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatLocalDateInput(new Date());
     const prevStatus = targetTask.status || 'Pending';
     const submittedLate = Boolean(targetTask.dueDate && today > targetTask.dueDate);
     const now = Date.now();
@@ -468,9 +541,9 @@ const MyDay = () => {
       return (
         <SwipeableRow
           key={task.id}
-          rightLabel="Done"
-          rightColor="#059669"
-          onSwipeRight={() => handleSubmitResponse(task)}
+          rightLabel={allowQuickSubmit ? 'Quick Done' : 'Submit'}
+          rightColor={allowQuickSubmit ? '#059669' : '#0066CC'}
+          onSwipeRight={() => (allowQuickSubmit ? handleSubmitResponse(task) : openDetail(task))}
           leftLabel="Alarm"
           leftColor="#7C3AED"
           leftIcon={<AlarmClock size={16} />}
@@ -527,20 +600,32 @@ const MyDay = () => {
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); handleSubmitResponse(task); }}
-              style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
-            >
-              <CheckCircle size={14} /> Mark Done
-            </button>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); openDetail(task); }}
-              style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--evo-border-strong, #CBD5E1)', background: 'var(--evo-surface, #FFFFFF)', color: 'var(--evo-text, #334155)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-            >
-              Open
-            </button>
+            {allowQuickSubmit ? (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); handleSubmitResponse(task); }}
+                  style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#059669', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+                >
+                  <CheckCircle size={14} /> Quick Done
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); openDetail(task); }}
+                  style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid var(--evo-border-strong, #CBD5E1)', background: 'var(--evo-surface, #FFFFFF)', color: 'var(--evo-text, #334155)', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Notes
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); openDetail(task); }}
+                style={{ flex: 1, padding: '9px 12px', borderRadius: '10px', border: 'none', background: '#0066CC', color: '#FFFFFF', fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px', cursor: 'pointer' }}
+              >
+                <CheckCircle size={14} /> Submit Notes &amp; Done
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); openAlarmForTask(task); }}
@@ -606,6 +691,17 @@ const MyDay = () => {
                 color: '#7C3AED',
                 onClick: () => window.dispatchEvent(new CustomEvent('navigate', { detail: { menu: 'alarms' } })),
               },
+              ...(isAdmin
+                ? [
+                    {
+                      id: 'toggle-quick-submit',
+                      label: allowQuickSubmit ? 'Quick Submit: ON' : 'Quick Submit: OFF',
+                      icon: <Zap size={16} />,
+                      color: allowQuickSubmit ? '#059669' : '#EA580C',
+                      onClick: toggleQuickSubmit,
+                    },
+                  ]
+                : []),
               {
                 id: 'all-tasks',
                 label: 'Open All Tasks',
@@ -617,22 +713,65 @@ const MyDay = () => {
           />
         </div>
 
-        {/* Collapsible Search + Sort (hidden until tapped) */}
+        {/* Compact Always-Visible Monthly Filter & Sort Bar (+ Admin Quick Submit Pill) */}
+        <div style={{ padding: '0 14px 8px', display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            aria-label="Filter by month"
+            value={selectedMonth}
+            onChange={(e) => { setSelectedMonth(e.target.value); setCurrentPage(1); setActiveTaskId(null); }}
+            style={{ flex: 1, minWidth: 112, minHeight: 34, padding: '5px 8px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.09)', fontWeight: 700, background: '#FFFFFF', fontSize: 12, color: '#0F172A' }}
+          >
+            <option value="all">All Months</option>
+            {availableMonths.map((mk) => {
+              const [y, m] = mk.split('-').map(Number);
+              const label = new Date(y, (m || 1) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+              return <option key={mk} value={mk}>{label}</option>;
+            })}
+          </select>
+          <select
+            aria-label="Sort tasks"
+            value={sortBy}
+            onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); setActiveTaskId(null); }}
+            style={{ flex: 1, minWidth: 112, minHeight: 34, padding: '5px 8px', borderRadius: 10, border: '1px solid rgba(15,23,42,0.09)', fontWeight: 700, background: '#FFFFFF', fontSize: 12, color: '#0F172A' }}
+          >
+            <option value="priority">Urgent First</option>
+            <option value="due_date">Due Date</option>
+            <option value="client">Client (A–Z)</option>
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+          </select>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={toggleQuickSubmit}
+              style={{
+                minHeight: 34,
+                padding: '5px 9px',
+                borderRadius: 10,
+                border: allowQuickSubmit ? '1px solid #A7F3D0' : '1px solid #FED7AA',
+                background: allowQuickSubmit ? '#ECFDF5' : '#FFF7ED',
+                color: allowQuickSubmit ? '#059669' : '#EA580C',
+                fontSize: 11.5,
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                flexShrink: 0,
+              }}
+            >
+              <Zap size={12} /> {allowQuickSubmit ? 'Quick: ON' : 'Quick: OFF'}
+            </button>
+          )}
+        </div>
+
+        {/* Collapsible Search */}
         {(showMyDaySearch || searchQuery) && (
           <div style={{ padding: '0 14px 8px', display: 'flex', gap: '8px', alignItems: 'center' }}>
             <div className="evo-mob-search-box" style={{ flex: 1 }}>
               <Search size={15} color="#94A3B8" />
-              <input type="text" placeholder="Search my work..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+              <input type="text" placeholder="Search my work or client..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
             </div>
-            <select
-              value={sortBy}
-              onChange={e => { setSortBy(e.target.value); setCurrentPage(1); setActiveTaskId(null); }}
-              style={{ minHeight: 38, padding: '6px 8px', borderRadius: 11, border: '1px solid rgba(15,23,42,0.08)', fontWeight: 700, background: '#FFFFFF', fontSize: 12, color: '#0F172A' }}
-            >
-              <option value="priority">Urgent First</option>
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-            </select>
           </div>
         )}
 
@@ -641,6 +780,9 @@ const MyDay = () => {
           <MyDayStagesSection
             users={users}
             searchQuery={searchQuery}
+            selectedMonth={selectedMonth}
+            sortBy={sortBy}
+            allowQuickSubmit={allowQuickSubmit}
             onToast={showMyDayToast}
             onCountChange={setStageWorkCount}
           />
