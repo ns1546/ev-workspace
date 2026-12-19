@@ -12,7 +12,7 @@ if (getApps().length === 0) {
 
 // Canonical release manifest synced from repository HEAD
 const RELEASE_MANIFEST = {
-  latestVersion: '4.9.9',
+  latestVersion: '5.0.0',
   minRequiredVersion: '4.9.0',
   forceUpdate: false,
   androidApkUrl: 'https://raw.githubusercontent.com/ns1546/evo-workspace-apple/main/releases/Evorise-Workspace.apk',
@@ -21,8 +21,8 @@ const RELEASE_MANIFEST = {
   releaseNotes: [
     '• Real closed-app & lock-screen push notifications with app icon badges (zero duplicates)',
     '• WhatsApp & Web voice/video calling upgraded with TURN relays for 4G/5G ↔ Wi-Fi',
-    '• Google-grade Executive PDF, Word (.docx) & Sheets (.csv) reports — now saving directly to mobile Downloads',
-    '• Redesigned Google Material 3 Clients & Services UI + fixed full-height mobile scrolling & client Roadmaps',
+    '• Google-grade Executive PDF, Word (.docx) & Sheets (.csv) reports saving directly to mobile Downloads',
+    '• Redesigned Google Material 3 Clients & Services UI, full-height mobile viewport & persistent Homepage Update Pill',
   ].join('\n'),
 };
 
